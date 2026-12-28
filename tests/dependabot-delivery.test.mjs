@@ -33,6 +33,8 @@ test('requires successful review status pointing to successful trusted workflow'
   const status={context:'Codex review complete',state:'success',target_url:'https://github.com/pastukhov/Waystory/actions/runs/99'};
   const gate={id:99,workflow_id:8,status:'completed',conclusion:'success',head_repository:repo,event:'workflow_run'};
   assert.equal(exactReviewStatus(status,gate,repo,8),true);
+  assert.equal(exactReviewStatus(status,{...gate,event:'issue_comment'},repo,8),true);
+  assert.equal(exactReviewStatus(status,{...gate,event:'pull_request_target'},repo,8),false);
   for(const patch of [{state:'pending'},{target_url:'https://evil/actions/runs/99'},{target_url:'https://github.com/pastukhov/Waystory/actions/runs/98'}]) assert.equal(exactReviewStatus({...status,...patch},gate,repo,8),false);
   assert.equal(exactReviewStatus(status,{...gate,workflow_id:6},repo,8),false);
 });

@@ -30,7 +30,7 @@ export function exactReviewStatus(status,gate,repo,workflowId) {
   return status?.context === 'Codex review complete' && status.state === 'success'
     && status.target_url === `https://github.com/${repo.full_name}/actions/runs/${gate?.id}`
     && gate?.workflow_id === workflowId && gate.head_repository?.id === repo.id
-    && ['workflow_run','pull_request_target'].includes(gate.event) && gate.status === 'completed' && gate.conclusion === 'success';
+    && ['workflow_run','issue_comment'].includes(gate.event) && gate.status === 'completed' && gate.conclusion === 'success';
 }
 export function deliveryNeeded(main,pr,runs) {
   return shaOk(main) && bot(pr) && pr.merged === true && pr.merge_commit_sha === main

@@ -23,26 +23,44 @@ export function reviewAllowsMerge(comments, head, threads = []) {
     || (review.has_any_findings === true && findings.length > 0);
 }
 
-// workflow_run grants the trusted workflow write access even for Dependabot PRs.
-// Accept only an exact, successful CI run from this repository's Dependabot PR.
-export function reviewEvent(event) {
+// workflow_run grants the trusted main workflow write access without running PR code.
+// A review comment is only a refresh hint: approval always comes from a fresh API read.
+function commentHead(event) {
+  const comment=event.comment;
+  if (!['created','edited'].includes(event.action) || !event.issue?.pull_request
+    || !Number.isSafeInteger(event.issue.number) || event.issue.number < 1
+    || comment?.user?.id!==codexBotId || comment.user.login!==codexBotLogin
+    || !comment.body?.includes('<!-- codex-pull-request-review-summary -->')) throw new Error('Untrusted review refresh event');
+  const status=comment.body.match(/^<!-- codex-review-state:v1 (\{.*\}) -->$/m);
+  const codeReview=status && JSON.parse(status[1]).code_review;
+  if (!/^[a-f0-9]{40}$/.test(codeReview?.commit_sha)) throw new Error('Invalid review refresh SHA');
+  return {number:event.issue.number,sha:codeReview.commit_sha};
+}
+function validatePr(pr, target, repo) {
+  if (pr?.state!=='open'||pr.number!==target.number||pr.head?.sha!==target.sha||pr.base?.ref!=='main'
+    ||pr.head?.repo?.id!==repo.id||pr.base?.repo?.id!==repo.id) throw new Error('PR is no longer exact current same-repository head');
+}
+export function reviewEvent(event, {pr,ci} = {}) {
   const run = event.workflow_run;
-  if (!run) {
-    const number = event.number;
-    const sha = event.pull_request?.head?.sha;
-    if (!Number.isSafeInteger(number) || number < 1 || !/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid PR event');
-    return { number, sha };
-  }
   const repo = event.repository;
-  const [pr] = run.pull_requests ?? [];
-  if (!Number.isSafeInteger(repo?.id) || repo.id < 1 || run.name !== 'CI' || run.event !== 'pull_request' || run.conclusion !== 'success'
-    || run.actor?.login !== 'dependabot[bot]' || run.head_repository?.id !== repo.id
-    || run.pull_requests?.length !== 1 || pr.base?.ref !== 'main' || pr.base?.repo?.id !== repo.id
-    || pr.head?.repo?.id !== repo.id || pr.head?.sha !== run.head_sha
-    || !Number.isSafeInteger(pr.number) || pr.number < 1 || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
-    throw new Error('Not an exact same-repository Dependabot CI run');
+  if (!Number.isSafeInteger(repo?.id) || repo.id < 1) throw new Error('Invalid repository event');
+  if (!run) {
+    const target=commentHead(event);
+    validatePr(pr,target,repo);
+    if (!ci) throw new Error('No current successful CI for review refresh');
+    const validated=reviewEvent({repository:repo,workflow_run:ci});
+    if (validated.number!==target.number||validated.sha!==target.sha) throw new Error('Review refresh CI mismatch');
+    return target;
   }
-  return { number: pr.number, sha: run.head_sha };
+  const [candidate] = run.pull_requests ?? [];
+  if (run.name !== 'CI' || run.event !== 'pull_request' || run.conclusion !== 'success'
+    || run.head_repository?.id !== repo.id || run.pull_requests?.length !== 1
+    || candidate.base?.ref !== 'main' || candidate.base?.repo?.id !== repo.id
+    || candidate.head?.repo?.id !== repo.id || candidate.head?.sha !== run.head_sha
+    || !Number.isSafeInteger(candidate.number) || candidate.number < 1 || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
+    throw new Error('Not an exact same-repository successful PR CI run');
+  }
+  return { number: candidate.number, sha: run.head_sha };
 }
 
 async function github(url, payload) {
@@ -56,6 +74,29 @@ async function github(url, payload) {
   });
   if (!response.ok) throw new Error(`GitHub API returned HTTP ${response.status}`);
   return response.json();
+}
+
+// Read GitHub itself, not only the triggering payload. A late/repeated review update
+// may refer to a superseded head or to an earlier CI run.
+export async function liveReviewTarget(event) {
+  const root=`${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}`;
+  const hint=event.workflow_run?reviewEvent(event):commentHead(event);
+  const pr=await github(`${root}/pulls/${hint.number}`);
+  // Refresh hints may arrive out of order. Never let a stale hint cancel the
+  // current check without re-evaluating the current head; it conveys no approval.
+  const target={number:hint.number,sha:pr.head?.sha};
+  if (!/^[a-f0-9]{40}$/.test(target.sha)) throw new Error('Invalid current SHA');
+  validatePr(pr,target,event.repository);
+  const workflow=await github(`${root}/actions/workflows/ci.yml`);
+  const all=await github(`${root}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${target.sha}&per_page=100`);
+  const ci=all.workflow_runs.sort((a,b)=>b.id-a.id)[0];
+  if (!ci || ci.workflow_id!==workflow.id || ci.status!=='completed') throw new Error('Current CI missing or incomplete');
+  const validated=reviewEvent({repository:event.repository,workflow_run:ci});
+  if (validated.number!==target.number||validated.sha!==target.sha) throw new Error('Current CI target mismatch');
+  const jobs=await github(`${root}/actions/runs/${ci.id}/jobs?per_page=100`);
+  const names=['Tests (Node 22)','Tests (Node 24)','Docker smoke test','Browser language and audio','Required checks'];
+  if (!names.every(name=>jobs.jobs.filter(job=>job.name===name).length===1 && jobs.jobs.some(j=>j.name===name&&j.status==='completed'&&j.conclusion==='success'))) throw new Error('Full CI jobs not successful');
+  return target;
 }
 
 export async function reviewThreads(owner, repo, number) {
@@ -92,7 +133,7 @@ export async function reviewThreads(owner, repo, number) {
 
 async function main() {
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
-  const { number, sha } = reviewEvent(event);
+  const { number, sha } = await liveReviewTarget(event);
   const repository = process.env.GITHUB_REPOSITORY;
   const [owner, repo] = repository.split('/');
   const issueUrl = `${process.env.GITHUB_API_URL}/repos/${repository}/issues/${number}/comments`;
@@ -120,7 +161,7 @@ async function main() {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === '--event') {
     const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
-    const { number, sha } = reviewEvent(event);
+    const { number, sha } = await liveReviewTarget(event);
     console.log(`number=${number}\nsha=${sha}`);
   } else {
     await main();

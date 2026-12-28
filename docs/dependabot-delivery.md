@@ -15,7 +15,16 @@ changes are limited to same-major official checkout/setup-node updates and
 same-major supported Node 22/24 Debian Bookworm-slim base image updates (including
 Node end-of-support cutoffs from the Node Release Working Group schedule).
 Major/other dependency changes require review separately; no PR is closed or
-ignored by the automation. An absent Codex review is not treated as approval.
+ignored by the automation. An absent Codex review is not treated as approval. The review publisher uses
+trusted default-branch `workflow_run` after successful CI for same-repository
+human and Dependabot PRs, and authentic Codex summary comment creation/edits to
+refresh the current exact SHA after a delayed review or rereview. Refresh hints
+never supply approval: the publisher re-reads current PR/CI and authenticated
+review evidence. It does not use `pull_request_target`, check out a PR, or consume
+its artifacts. Fork PRs without an exact same-repository association fail closed.
+The GitHub default public `pull_request_target` block remains the normal policy.
+If a separately approved owner-only temporary policy is needed to bootstrap the
+old protected check, remove that policy immediately after this migration.
 
 The GitHub workflow token may suppress `push`-triggered workflows when it merges.
 After verifying the merged PR's exact SHA is current main, the automation
