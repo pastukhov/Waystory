@@ -23,6 +23,28 @@ export function reviewAllowsMerge(comments, head, threads = []) {
     || (review.has_any_findings === true && findings.length > 0);
 }
 
+// workflow_run grants the trusted workflow write access even for Dependabot PRs.
+// Accept only an exact, successful CI run from this repository's Dependabot PR.
+export function reviewEvent(event) {
+  const run = event.workflow_run;
+  if (!run) {
+    const number = event.number;
+    const sha = event.pull_request?.head?.sha;
+    if (!Number.isSafeInteger(number) || number < 1 || !/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid PR event');
+    return { number, sha };
+  }
+  const repo = event.repository;
+  const [pr] = run.pull_requests ?? [];
+  if (!Number.isSafeInteger(repo?.id) || repo.id < 1 || run.name !== 'CI' || run.event !== 'pull_request' || run.conclusion !== 'success'
+    || run.actor?.login !== 'dependabot[bot]' || run.head_repository?.id !== repo.id
+    || run.pull_requests?.length !== 1 || pr.base?.ref !== 'main' || pr.base?.repo?.id !== repo.id
+    || pr.head?.repo?.id !== repo.id || pr.head?.sha !== run.head_sha
+    || !Number.isSafeInteger(pr.number) || pr.number < 1 || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
+    throw new Error('Not an exact same-repository Dependabot CI run');
+  }
+  return { number: pr.number, sha: run.head_sha };
+}
+
 async function github(url, payload) {
   const response = await fetch(url, {
     headers: {
@@ -70,7 +92,7 @@ async function reviewThreads(owner, repo, number) {
 
 async function main() {
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
-  const { number, pull_request: { head: { sha } } } = event;
+  const { number, sha } = reviewEvent(event);
   const repository = process.env.GITHUB_REPOSITORY;
   const [owner, repo] = repository.split('/');
   const issueUrl = `${process.env.GITHUB_API_URL}/repos/${repository}/issues/${number}/comments`;
@@ -96,5 +118,11 @@ async function main() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await main();
+  if (process.argv[2] === '--event') {
+    const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
+    const { number, sha } = reviewEvent(event);
+    console.log(`number=${number}\nsha=${sha}`);
+  } else {
+    await main();
+  }
 }
