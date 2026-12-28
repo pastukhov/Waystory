@@ -1,15 +1,23 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { shaOk, baseUpToDate, exactCi } from './ci-evidence.mjs';
 
 const codexBotId = 199175422;
 const codexBotLogin = 'chatgpt-codex-connector[bot]';
 const reviewTimeLimit = 12 * 60_000;
 
 export function reviewAllowsMerge(comments, head, threads = []) {
-  const summary = comments.findLast(({ user, body }) =>
+  const summaries = comments.filter(({ user, body }) =>
     user?.id === codexBotId && user?.login === codexBotLogin
     && body?.includes('<!-- codex-pull-request-review-summary -->'));
+  // GitHub lists comments in creation order, but an older summary can be edited
+  // after a newer one. A rereview must invalidate earlier approval regardless.
+  const timed=summaries.filter(c=>Number.isFinite(Date.parse(c.updated_at)));
+  if(timed.length>0 && timed.length!==summaries.length) return false;
+  const ordered=timed.sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at)||Number(b.id)-Number(a.id));
+  if(ordered.length>1&&ordered[0].updated_at===ordered[1].updated_at&&ordered[0].body!==ordered[1].body) return false;
+  const summary=ordered[0]??summaries.at(-1);
   const status = summary?.body.match(/^<!-- codex-review-state:v1 (\{.*\}) -->$/m);
   if (!status) return false;
 
@@ -55,7 +63,7 @@ export function reviewEvent(event, {pr,ci} = {}) {
   const [candidate] = run.pull_requests ?? [];
   if (run.name !== 'CI' || run.event !== 'pull_request' || run.conclusion !== 'success'
     || run.head_repository?.id !== repo.id || run.pull_requests?.length !== 1
-    || candidate.base?.ref !== 'main' || candidate.base?.repo?.id !== repo.id
+    || candidate.base?.ref !== 'main' || candidate.base?.repo?.id !== repo.id || !shaOk(candidate.base?.sha)
     || candidate.head?.repo?.id !== repo.id || candidate.head?.sha !== run.head_sha
     || !Number.isSafeInteger(candidate.number) || candidate.number < 1 || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
     throw new Error('Not an exact same-repository successful PR CI run');
@@ -68,12 +76,27 @@ async function github(url, payload) {
     headers: {
       Authorization: `Bearer ${process.env.GH_TOKEN}`,
       Accept: 'application/vnd.github+json',
+      ...(payload ? {'Content-Type':'application/json'} : {}),
     },
     ...(payload && { method: 'POST', body: JSON.stringify(payload) }),
     signal: AbortSignal.timeout(20_000),
   });
   if (!response.ok) throw new Error(`GitHub API returned HTTP ${response.status}`);
   return response.json();
+}
+
+async function currentMain(root) {
+  const sha=(await github(`${root}/git/ref/heads/main`)).object.sha;
+  if(!shaOk(sha)) throw new Error('Invalid live main SHA');
+  return sha;
+}
+async function currentEvidence(root,pr,repo,main,workflowId) {
+  if(!baseUpToDate(pr,main,await github(`${root}/compare/${main}...${pr.head.sha}`))) return false;
+  const all=await github(`${root}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${pr.head.sha}&per_page=100`);
+  const ci=all.workflow_runs.sort((a,b)=>b.id-a.id)[0];
+  if (!ci || ci.workflow_id!==workflowId || ci.status!=='completed' || ci.conclusion!=='success') return false;
+  const result=await github(`${root}/actions/runs/${ci.id}/jobs?per_page=100`);
+  return exactCi(ci,result.jobs,pr,repo,workflowId);
 }
 
 // Read GitHub itself, not only the triggering payload. A late/repeated review update
@@ -85,18 +108,46 @@ export async function liveReviewTarget(event) {
   // Refresh hints may arrive out of order. Never let a stale hint cancel the
   // current check without re-evaluating the current head; it conveys no approval.
   const target={number:hint.number,sha:pr.head?.sha};
-  if (!/^[a-f0-9]{40}$/.test(target.sha)) throw new Error('Invalid current SHA');
+  if (!shaOk(target.sha)) throw new Error('Invalid current SHA');
   validatePr(pr,target,event.repository);
+  const base=await currentMain(root);
+  if(process.env.GITHUB_SHA!==base) throw new Error('Review workflow is not running trusted current main');
   const workflow=await github(`${root}/actions/workflows/ci.yml`);
-  const all=await github(`${root}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${target.sha}&per_page=100`);
-  const ci=all.workflow_runs.sort((a,b)=>b.id-a.id)[0];
-  if (!ci || ci.workflow_id!==workflow.id || ci.status!=='completed') throw new Error('Current CI missing or incomplete');
-  const validated=reviewEvent({repository:event.repository,workflow_run:ci});
-  if (validated.number!==target.number||validated.sha!==target.sha) throw new Error('Current CI target mismatch');
-  const jobs=await github(`${root}/actions/runs/${ci.id}/jobs?per_page=100`);
-  const names=['Tests (Node 22)','Tests (Node 24)','Docker smoke test','Browser language and audio','Required checks'];
-  if (!names.every(name=>jobs.jobs.filter(job=>job.name===name).length===1 && jobs.jobs.some(j=>j.name===name&&j.status==='completed'&&j.conclusion==='success'))) throw new Error('Full CI jobs not successful');
-  return target;
+  if(!await currentEvidence(root,pr,event.repository,base,workflow.id) || await currentMain(root)!==base) throw new Error('Exact current main/full CI evidence missing or stale');
+  return {...target,base};
+}
+
+// Native stale-status invalidation after main moves. The PR API's base.sha may
+// still describe the prior base; compare actual main to the exact open head.
+// This path never publishes success, never reads PR artifacts, and rechecks just
+// before writing so a stale notification cannot invalidate a fresher head.
+export async function invalidateStaleReviews(event,expectedMain,targetUrl) {
+  const repo=event.repository;
+  if (repo?.full_name!==process.env.GITHUB_REPOSITORY || !Number.isSafeInteger(repo.id) || !shaOk(expectedMain)) throw new Error('Invalid main invalidation context');
+  const run=event.workflow_run;
+  if (run ? run.name!=='CI'||!['push','workflow_dispatch'].includes(run.event)||run.head_repository?.id!==repo.id||run.head_branch!=='main' : event.ref!=='refs/heads/main') throw new Error('Not a trusted main transition');
+  const root=`${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}`;
+  const base=await currentMain(root);
+  if(base!==expectedMain || (run?run.head_sha:event.after)!==base) return;
+  const workflow=await github(`${root}/actions/workflows/ci.yml`);
+  const isCandidate=pr=>pr.state==='open'&&pr.base?.ref==='main'&&pr.head?.repo?.id===repo.id&&pr.base?.repo?.id===repo.id&&shaOk(pr.head.sha);
+  for(let page=1; ;page++) {
+    const candidates=await github(`${root}/pulls?state=open&base=main&per_page=100&page=${page}`);
+    for(const candidate of candidates) {
+      if(!isCandidate(candidate)) continue;
+      if(await currentMain(root)!==base) return;
+      const pr=await github(`${root}/pulls/${candidate.number}`);
+      if(!isCandidate(pr)||pr.head.sha!==candidate.head.sha||await currentEvidence(root,pr,repo,base,workflow.id)) continue;
+      const fresh=await github(`${root}/pulls/${pr.number}`);
+      if(!isCandidate(fresh)||fresh.head.sha!==pr.head.sha||await currentMain(root)!==base||await currentEvidence(root,fresh,repo,base,workflow.id)) continue;
+      // A newer head cannot be invalidated using an older PR snapshot.
+      const last=await github(`${root}/pulls/${pr.number}`);
+      if(!isCandidate(last)||last.head.sha!==fresh.head.sha||await currentMain(root)!==base||await currentEvidence(root,last,repo,base,workflow.id)) continue;
+      await github(`${root}/statuses/${last.head.sha}`,{state:'failure',context:'Codex review complete',description:'Main advanced; exact-base CI required',target_url:targetUrl});
+      console.log(`Invalidated stale Codex status for #${pr.number} ${last.head.sha}`);
+    }
+    if(candidates.length<100) break;
+  }
 }
 
 export async function reviewThreads(owner, repo, number) {
@@ -133,25 +184,33 @@ export async function reviewThreads(owner, repo, number) {
 
 async function main() {
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
-  const { number, sha } = await liveReviewTarget(event);
+  const { number, sha, base } = await liveReviewTarget(event);
   const repository = process.env.GITHUB_REPOSITORY;
   const [owner, repo] = repository.split('/');
   const issueUrl = `${process.env.GITHUB_API_URL}/repos/${repository}/issues/${number}/comments`;
   const deadline = Date.now() + reviewTimeLimit;
   console.log(`Waiting for Codex review of PR #${number}, commit ${sha}.`);
 
-  while (Date.now() < deadline) {
-    const comments = [];
-    for (let page = 1; ; page += 1) {
-      const batch = await github(`${issueUrl}?per_page=100&page=${page}`);
+  async function currentReviewAllowsMerge() {
+    const comments=[];
+    for (let page=1; ;page++) {
+      const batch=await github(`${issueUrl}?per_page=100&page=${page}`);
       comments.push(...batch);
-      if (batch.length < 100) break;
+      if(batch.length<100) break;
     }
-    const { head, threads } = await reviewThreads(owner, repo, number);
-    if (head !== sha) throw new Error('PR head changed. Use the check for the new commit.');
-    if (reviewAllowsMerge(comments, sha, threads)) {
-      console.log('Codex reviewed this commit and its findings are resolved.');
-      return;
+    const {head,threads}=await reviewThreads(owner,repo,number);
+    if(head!==sha) throw new Error('PR head changed. Use the check for the new commit.');
+    return reviewAllowsMerge(comments,sha,threads);
+  }
+  while (Date.now() < deadline) {
+    if(await currentMain(`${process.env.GITHUB_API_URL}/repos/${repository}`)!==base) throw new Error('Main advanced; exact-base CI required');
+    if (await currentReviewAllowsMerge()) {
+      const fresh=await liveReviewTarget(event);
+      if(fresh.sha!==sha||fresh.base!==base) throw new Error('PR/main changed before publishing approval');
+      if(await currentReviewAllowsMerge()) {
+        console.log('Codex reviewed this commit and its findings are resolved.');
+        return;
+      }
     }
     await sleep(15_000);
   }
@@ -159,7 +218,10 @@ async function main() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv[2] === '--event') {
+  if (process.argv[2] === '--invalidate') {
+    const event=JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH,'utf8'));
+    await invalidateStaleReviews(event,process.env.GITHUB_SHA,`${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`);
+  } else if (process.argv[2] === '--event') {
     const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
     const { number, sha } = await liveReviewTarget(event);
     console.log(`number=${number}\nsha=${sha}`);
