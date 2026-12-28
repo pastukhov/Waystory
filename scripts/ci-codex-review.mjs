@@ -58,7 +58,7 @@ async function github(url, payload) {
   return response.json();
 }
 
-async function reviewThreads(owner, repo, number) {
+export async function reviewThreads(owner, repo, number) {
   const query = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {

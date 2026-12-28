@@ -1,0 +1,48 @@
+name: Dependabot merge
+
+on:
+  workflow_run:
+    workflows: [Codex Review]
+    types: [completed]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Merge eligible PRs and dispatch delivery (requires explicit repository opt-in)'
+        type: boolean
+        default: false
+
+# Never run PR code here. Opt in only after checking a live dry run.
+permissions:
+  contents: write
+  pull-requests: read
+  issues: read
+  actions: write
+  statuses: read
+  checks: read
+concurrency:
+  group: dependabot-merge
+  cancel-in-progress: false
+jobs:
+  merge:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (vars.WAYSTORY_DEPENDABOT_AUTOMERGE == 'true' &&
+      (github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'success')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Check and merge eligible PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPENDABOT_APPLY: ${{ vars.WAYSTORY_DEPENDABOT_AUTOMERGE == 'true' && (github.event_name != 'workflow_dispatch' || inputs.apply) }}
+        run: node scripts/dependabot-delivery.mjs
