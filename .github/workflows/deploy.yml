@@ -8,18 +8,52 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: waystory-production
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  qualify-delivery:
+    name: Qualify tested main delivery
     if: >-
       vars.WAYSTORY_DEPLOY_ENABLED == 'true' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.actor.login == 'github-actions[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      approved: ${{ steps.qualify.outputs.approved }}
+    steps:
+      - name: Confirm trusted delivery event and exact main SHA
+        id: qualify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ github.event.workflow_run.id }}
+          CI_EVENT: ${{ github.event.workflow_run.event }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_SHA" =~ ^[0-9a-f]{40}$ ]]
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$main" != "$CI_SHA" ]; then
+            echo 'Skipping stale CI delivery'; exit 0
+          fi
+          if [ "$CI_EVENT" = workflow_dispatch ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN/jobs?per_page=100" --jq '.jobs' |
+              jq -e 'map(select(.name=="Dependabot delivery intent" and .status=="completed" and .conclusion=="success")) | length==1' >/dev/null
+          elif [ "$CI_EVENT" != push ]; then
+            exit 1
+          fi
+          echo 'approved=true' >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: [qualify-delivery]
+    if: ${{ needs.qualify-delivery.outputs.approved == 'true' }}
     runs-on: [self-hosted, Linux, X64, waystory]
     timeout-minutes: 20
     steps:

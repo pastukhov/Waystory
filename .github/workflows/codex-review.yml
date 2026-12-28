@@ -1,52 +1,69 @@
 name: Codex Review
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  issue_comment:
+    types: [created, edited]
 
 permissions:
   contents: read
   pull-requests: read
   issues: read
+  actions: read
   statuses: write
-
-concurrency:
-  group: codex-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   codex-review:
     name: Wait for Codex review
+    # Consume successful CI for every same-repository PR, and refresh after an
+    # authentic Codex review update. Never execute PR code in this privileged job.
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main') ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      github.event.comment.user.id == 199175422 && github.event.comment.user.login == 'chatgpt-codex-connector[bot]' &&
+      contains(github.event.comment.body, '<!-- codex-pull-request-review-summary -->'))
+    concurrency:
+      group: codex-review-${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # Both triggers run trusted default-branch code; never checkout PR refs.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Identify exact currently green PR head
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-codex-review.mjs --event >> "$GITHUB_OUTPUT"
       - name: Mark the PR head check pending
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ steps.target.outputs.sha }}
         run: |
           gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$PR_HEAD" \
             -f context='Codex review complete' -f state=pending \
             -f description='Waiting for Codex review and resolution' \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
-      # This workflow holds a write token. Only run code from the trusted base.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
       - name: Wait for review and resolution
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-codex-review.mjs
       - name: Publish the PR head result
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.target.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ steps.target.outputs.sha }}
           JOB_STATUS: ${{ job.status }}
         run: |
           state=failure

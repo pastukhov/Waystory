@@ -6,9 +6,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      expected_main_sha:
+        description: 'Expected merged Dependabot main SHA (automation only)'
+        type: string
+        required: false
+      delivery_pr:
+        description: 'Merged Dependabot PR number (automation only)'
+        type: string
+        required: false
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -84,11 +94,31 @@ jobs:
           node scripts/ci-nearby-smoke.cjs
           node scripts/ci-tours-smoke.cjs
 
+  delivery-intent:
+    name: Dependabot delivery intent
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.expected_main_sha != '' || inputs.delivery_pr != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Verify the exact eligible merged main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+          DELIVERY_PR: ${{ inputs.delivery_pr }}
+        run: node scripts/dependabot-delivery.mjs --intent
+
   required-checks:
     name: Required checks
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    needs: [tests, docker, browser]
+    needs: [tests, docker, browser, delivery-intent]
     if: ${{ always() }}
     steps:
       - name: Require all jobs to succeed
@@ -96,7 +126,14 @@ jobs:
           TESTS_RESULT: ${{ needs.tests.result }}
           DOCKER_RESULT: ${{ needs.docker.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
+          DELIVERY_RESULT: ${{ needs.delivery-intent.result }}
+          DELIVERY_EXPECTED: ${{ github.event_name == 'workflow_dispatch' && (inputs.expected_main_sha != '' || inputs.delivery_pr != '') }}
         run: |
           test "$TESTS_RESULT" = success
           test "$DOCKER_RESULT" = success
           test "$BROWSER_RESULT" = success
+          if [ "$DELIVERY_EXPECTED" = true ]; then
+            test "$DELIVERY_RESULT" = success
+          else
+            test "$DELIVERY_RESULT" = skipped
+          fi
