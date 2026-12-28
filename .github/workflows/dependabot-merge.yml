@@ -18,6 +18,7 @@ on:
 # unverified on a live canary. Removing it before the delivery contract is proven
 # can silently merge security fixes without deploying them. Once activated, all
 # eligible reviewed PRs advance automatically; there is no per-PR approval.
+# Retire this temporary guard in a reviewed change after the live canary passes.
 permissions:
   contents: write
   pull-requests: read

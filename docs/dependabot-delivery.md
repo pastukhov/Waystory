@@ -38,7 +38,10 @@ cannot establish the live dispatch actor, post-merge CI event, or production
 deployment. Enabling the merger before that contract is exercised risks having
 security patches in main without a deployed fix. Once the canary succeeds and
 the variable is enabled, subsequent eligible PRs advance automatically, with no
-per-PR approval. Before rollout, confirm the
+per-PR approval. After a successful live canary verifies the full delivery path,
+retire the temporary variable guard in a normal reviewed PR; keep the exact
+SHA/CI/Codex/branch-protection and safe-update checks, with no permanent
+additional activation requirement. Before rollout, confirm the
 required main protection still includes **Required checks** and **Codex review
 complete** with strict/up-to-date enforcement and no administrator bypass. After
 owner accepts and merges the workflow code, run `Dependabot merge` manually with
