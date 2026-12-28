@@ -13,7 +13,11 @@ on:
         type: boolean
         default: false
 
-# Never run PR code here. Opt in only after checking a live dry run.
+# Never run PR code here. The one-time activation interlock is necessary while
+# GitHub-token merge -> explicit main CI dispatch -> production Deploy remains
+# unverified on a live canary. Removing it before the delivery contract is proven
+# can silently merge security fixes without deploying them. Once activated, all
+# eligible reviewed PRs advance automatically; there is no per-PR approval.
 permissions:
   contents: write
   pull-requests: read

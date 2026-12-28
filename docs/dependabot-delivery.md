@@ -30,7 +30,15 @@ missing dispatch, but does not duplicate an existing CI run or retry red CI.
 
 ## Controlled activation
 
-The PR alone does not turn on automatic merging. Before rollout, confirm the
+The one-time activation interlock is a concrete technical dependency of this
+migration, not a feature flag or an extra approval for each dependency change.
+The current production deploy only accepts push-triggered CI, but a merge by the
+workflow token can suppress that event. A mock transaction and draft-branch CI
+cannot establish the live dispatch actor, post-merge CI event, or production
+deployment. Enabling the merger before that contract is exercised risks having
+security patches in main without a deployed fix. Once the canary succeeds and
+the variable is enabled, subsequent eligible PRs advance automatically, with no
+per-PR approval. Before rollout, confirm the
 required main protection still includes **Required checks** and **Codex review
 complete** with strict/up-to-date enforcement and no administrator bypass. After
 owner accepts and merges the workflow code, run `Dependabot merge` manually with
