@@ -108,8 +108,20 @@ async function main() {
     const actual=await mainSha();
     if(actual!==current) return false;
     const runs=await pages(`${root}/actions/workflows/deploy.yml/runs?head_sha=${actual}`,'workflow_runs');
-    const run=runs.sort((a,b)=>b.id-a.id)[0];
-    return Boolean(run && exactDeployment(run,await pages(`${root}/actions/runs/${run.id}/jobs`,'jobs'),actual,repo,deploy.id));
+    for(const run of runs.sort((a,b)=>b.id-a.id)) {
+      const jobs=await pages(`${root}/actions/runs/${run.id}/jobs`,'jobs');
+      // A completed, explicitly unqualified no-op is not a production attempt.
+      // Missing/ambiguous jobs, pending runs and failed qualifying runs still block.
+      const names=['Qualify tested main delivery','deploy'];
+      const skipped=run.workflow_id===deploy.id && run.head_sha===actual && run.head_branch==='main'
+        && run.head_repository?.id===repo.id && run.event==='workflow_run' && run.status==='completed'
+        && ['success','skipped'].includes(run.conclusion)
+        && names.every(name=>jobs.filter(j=>j.name===name).length===1
+          && jobs.some(j=>j.name===name && j.status==='completed' && j.conclusion==='skipped'));
+      if(skipped) continue;
+      return exactDeployment(run,jobs,actual,repo,deploy.id);
+    }
+    return false;
   };
   if(!await deployed()) {
     console.log('Current main production deployment not proven; do not merge next dependency');

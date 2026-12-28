@@ -85,7 +85,7 @@ test('mock GitHub transaction: exact merge followed by dispatch; stale main and 
   const {fileURLToPath}=await import('node:url');
   const base='c'.repeat(40), mergedSha='d'.repeat(40), advanced='e'.repeat(40);
   const root='/repos/pastukhov/Waystory';
-  for(const scenario of ['dry','merge','stale','missing-review','missing-ci','stale-ci-base','unsigned','no-deploy','review-rerun','ci-rerun','recovery-unrelated','recovery-red']) {
+  for(const scenario of ['dry','merge','stale','missing-review','missing-ci','stale-ci-base','unsigned','no-deploy','review-rerun','ci-rerun','recovery-unrelated','recovery-red','unrelated-deploy','failed-deploy','pending-deploy']) {
     const recovery=scenario.startsWith('recovery-');
     let main=base,isMerged=recovery,reviewReads=0,ciReads=0;
     const writes=[];
@@ -102,7 +102,8 @@ test('mock GitHub transaction: exact merge followed by dispatch; stale main and 
       else if(path==='/actions/workflows/ci.yml') result={id:5};
       else if(path==='/actions/workflows/codex-review.yml') result={id:8};
       else if(path==='/actions/workflows/deploy.yml') result={id:9};
-      else if(path==='/actions/workflows/deploy.yml/runs') result={workflow_runs:scenario==='no-deploy'||recovery?[]:[{id:10,workflow_id:9,head_sha:base,head_branch:'main',head_repository:repo,event:'workflow_run',status:'completed',conclusion:'success'}]};
+      else if(path==='/actions/workflows/deploy.yml/runs') {const deployed={id:10,workflow_id:9,head_sha:base,head_branch:'main',head_repository:repo,event:'workflow_run',status:'completed',conclusion:'success'};result={workflow_runs:scenario==='no-deploy'||recovery?[]:scenario.endsWith('-deploy')?[{...deployed,id:12,status:scenario==='pending-deploy'?'in_progress':'completed',conclusion:scenario==='failed-deploy'?'failure':'success'},deployed]:[deployed]};}
+      else if(path==='/actions/runs/12/jobs') result={jobs:['Qualify tested main delivery','deploy'].map((name,i)=>({name,status:scenario==='pending-deploy'?'in_progress':'completed',conclusion:scenario==='unrelated-deploy'?'skipped':i===0?'success':'failure'}))};
       else if(path==='/actions/runs/10/jobs') result={jobs:['Qualify tested main delivery','deploy'].map(name=>({name,status:'completed',conclusion:'success'}))};
       else if(path===`/commits/${base}/pulls`) result=recovery?[currentPr]:[];
       else if(path==='/pulls') result=[currentPr];
@@ -131,7 +132,7 @@ test('mock GitHub transaction: exact merge followed by dispatch; stale main and 
       const [code]=await once(child,'close');assert.equal(code,0,scenario+': '+output);
       const mergeWrite=['/pulls/7/merge',{sha,merge_method:'squash'}];
       const dispatchWrite=['/actions/workflows/ci.yml/dispatches',{ref:'main',inputs:{expected_main_sha:mergedSha,delivery_pr:'7'}}];
-      assert.deepEqual(writes,scenario==='merge'?[mergeWrite,dispatchWrite]:scenario==='stale'?[mergeWrite]:scenario==='recovery-unrelated'?[['/actions/workflows/ci.yml/dispatches',{ref:'main',inputs:{expected_main_sha:base,delivery_pr:'7'}}]]:[],scenario);
+      assert.deepEqual(writes,['merge','unrelated-deploy'].includes(scenario)?[mergeWrite,dispatchWrite]:scenario==='stale'?[mergeWrite]:scenario==='recovery-unrelated'?[['/actions/workflows/ci.yml/dispatches',{ref:'main',inputs:{expected_main_sha:base,delivery_pr:'7'}}]]:[],scenario);
     } finally {server.close();await once(server,'close');}
   }
 });
