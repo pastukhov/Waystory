@@ -15,7 +15,7 @@ export function createAcquisition({collect,search,officialDiscovery,officialIden
  const permitted=value=>value?.bundle?.documents.every(d=>sourcePolicy(d.license?.policyId).allowTextCache);
  return async function acquireEvidence(place,{language='ru',signal,refresh=false}={}){
   const requested=now();const finish=value=>{observe('stage',{stage:'acquisition',outcome:value.outcome,durationMs:now()-requested,diagnosticId:value.diagnosticId});return value};
-  signal?.throwIfAborted();const key=JSON.stringify([place.id,place.refs,language,3,POLICY_VERSION,!!search?.enabled,!!officialDiscovery]);let hit=cache.get(key);
+  signal?.throwIfAborted();const key=JSON.stringify([place.id,place.refs,language,3,POLICY_VERSION,!!search?.enabled,!!search?.freeOnly,!!officialDiscovery]);let hit=cache.get(key);
   if(!hit&&db){const row=db.prepare('SELECT * FROM acquisition_cache WHERE cache_key=? AND retain_until>?').get(key,now());if(row){const value=JSON.parse(row.data);if(permitted(value))hit={value,expires:row.expires,retainUntil:row.retain_until}}}
   if(!refresh&&hit&&hit.expires>now()&&(!modelDocuments(hit.value.bundle).length||permitted(hit.value))){observe('cache',{cache:'acquisition',result:'hit'});return finish(structuredClone(hit.value));}
   observe('cache',{cache:'acquisition',result:flight.has(key)?'shared':'miss'});

@@ -1,0 +1,1 @@
+export function candidateUrl(value){try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.includes('.')||/^([\d.]+|\[.*\])$/.test(u.hostname)||/\.(localhost|local|internal)$/.test(u.hostname))return null;u.hash='';return u.href}catch{return null}}
