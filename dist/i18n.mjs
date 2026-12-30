@@ -3,6 +3,9 @@ import {estimatedSeconds} from './duration.mjs';
 
 // Explicit UI catalog: Russian source keys, English equivalents.
 export const messages={
+"Для экскурсии не хватило подтверждённых материалов.":"There was not enough verified material for this tour.",
+"Нет доступных глав для прослушивания.":"No chapters are available to play.",
+"Повторить поиск материалов":"Search for sources again",
 "сек":"sec",
 "Экскурсия":"Tour",
 "ЭКСКУРСИЯ":"TOUR",

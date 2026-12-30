@@ -55,9 +55,14 @@ export function createTours({store,jobs,research,complete,review,resolvePlace,co
   validateSnapshot(snapshot);return snapshot;
  };
  const service={
-  async start(ownerId,{placeId,language}={},{fresh=false}={}){
+  async start(ownerId,{placeId,language,retryTourId}={},{fresh=false}={}){
    if(!ownerId||typeof placeId!=='string'||!/^(wiki:[a-z]{2,3}(?:-[a-z]{2,12})?:[1-9]\d*|wd:Q[1-9]\d*|osm:(node|way|relation):[1-9]\d*)$/.test(placeId)||placeId.length>300||!['ru','en'].includes(language))throw tourError('invalid_request',400);
    let existing=fresh?null:store.findActive(ownerId,placeId,language);
+   // Only an explicit retry of the displayed, exhausted plan can retire it.
+   if(existing?.status==='ready'&&existing.id===retryTourId&&existing.chapters.length&&existing.chapters.every(c=>c.status==='insufficient')){
+    store.invalidate(ownerId,existing.id);
+    existing=null;
+   }
    if(existing?.status==='ready'&&existing.volatile){
     try{if(existing.topics.some(t=>!t.title)||!store.getSnapshot(ownerId,existing.id,{fingerprint:existing.sourceFingerprint}))throw tourError('source_unavailable');}
     catch(error){if(error.code!=='source_unavailable')throw error;store.invalidate(ownerId,existing.id);existing=null;}
