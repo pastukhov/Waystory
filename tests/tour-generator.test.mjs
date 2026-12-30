@@ -168,3 +168,22 @@ test('local refs are scoped to selected spans and ordinary Type1 and E1 prose re
  }
 });
 test('Russian chapter prompts request ё without rewriting generated evidence claims',async()=>{for(const language of ['ru','en']){const text=language==='ru'?'Музей еще открыт.':'The museum is open.',chapter=await generateChapter({place,language,topic,spans},{complete:async request=>{assert.equal(request.messages[0].content.includes('write ё'),language==='ru');return wireAnswer(text,['e1'],language)},review:supported});assert.equal(chapter.text,text);assert.equal(chapter.claims[0].text,text)}});
+
+test('only explicit retry of the displayed insufficient tour starts one new search',async()=>{
+ const input={placeId:place.id,language:'ru'};
+ let searches=0;
+ const f=fixture({research:async()=>{searches++;return {documents:[],fingerprint:'empty'}}});
+ try{
+  const prior=f.store.create('a',{...input,status:'ready',chapters:[{topicId:'overview',status:'insufficient'}]});
+  const start=retryTourId=>f.service.start('a',{...input,retryTourId});
+  assert.equal((await start()).tourId,prior.id);
+  assert.equal((await start('stale')).tourId,prior.id);
+  const [a,b]=await Promise.all([start(prior.id),start(prior.id)]);
+  assert.notEqual(a.tourId,prior.id);
+  assert.equal(a.tourId,b.tourId);
+  await f.jobs.drain();
+  await new Promise(resolve=>setImmediate(resolve));
+  await f.jobs.drain();
+  assert.equal(searches,1);
+ }finally{await f.close()}
+});

@@ -105,7 +105,7 @@ const narrator=new CloudNarrator({
 });
 narrator.language=LANGUAGE;
 const toursClient=createToursClient();
-let tourMode=false,tourPlayback=false,tourLoading=null,tourFailure=false,answerTourContinuous=false;
+let retryTour=null,tourMode=false,tourPlayback=false,tourLoading=null,tourFailure=false,answerTourContinuous=false;
 const cursorKey='waystory-tour-cursor';
 function readTourCursor(){try{const value=JSON.parse(localStorage.getItem(cursorKey));return value&&typeof value.tourId==='string'&&typeof value.chapterId==='string'&&Number.isSafeInteger(value.chunkIndex)&&value.chunkIndex>=0&&Number.isFinite(value.offsetSeconds)&&value.offsetSeconds>=0&&typeof value.textHash==='string'?value:null}catch{return null}}
 function tourAuth(){state.user=null;state.ai=false;state.vision=false;message(t('Чтобы продолжить озвучку, войдите снова.'));openDialog('account-dialog');loadAccount()}
@@ -120,17 +120,18 @@ function drawTour(value=tourPlayer.getState()){
  if(tourFailure){$('tour-panel').hidden=false;$('tour-panel').replaceChildren();const note=document.createElement('p');note.textContent=t('Не удалось загрузить экскурсию. Повторите попытку.');$('tour-panel').append(note);return}
  const current=tourLoading?null:value.tour;
  const listen=(topicId,retry=false)=>{takeTourControl();tourPlayer.setContinuous(false);tourPlayer.play(topicId,{retry})};
- renderTour($('tour-panel'),current,{...value,onPrimary:playTour,onTopic:listen,onRetry:topicId=>listen(topicId,true)});
+ renderTour($('tour-panel'),current,{...value,onReplan:retryTour,onPrimary:playTour,onTopic:listen,onRetry:topicId=>listen(topicId,true)});
 }
 function takeTourControl(){
  answerEpoch.next();answerController?.abort();if(state.answer){narrator.stop();state.answer=false;tourPlayer.setContinuous(answerTourContinuous);}
  tourPlayback=true;message('');showPlayer();
 }
 function playTour(){if(!state.user){tourAuth();return}takeTourControl();tourPlayer.primary()}
-async function openTour(place,token,signal){
+async function openTour(place,token,signal,retryTourId){
+ retryTour=id=>{if(placeEpoch.isCurrent(token)&&!signal.aborted&&!tourLoading)return openTour(place,token,signal,id)};
  tourMode=true;tourLoading=true;tourFailure=false;document.querySelector('.story-play-row').hidden=true;drawTour();
  try{if(!place.placeId){const resolved=await resolvePlace(place,signal,LANGUAGE);if(!placeEpoch.isCurrent(token))return;place.placeId=resolved.placeId}
-  const result=await toursClient.start({placeId:place.placeId,language:LANGUAGE},{signal});
+  const result=await toursClient.start({placeId:place.placeId,language:LANGUAGE,retryTourId},{signal});
   const tour=result.tour||await toursClient.waitFor(result.tourId,value=>value.status!=='planning',{signal});
   if(!placeEpoch.isCurrent(token)||signal.aborted)return;tourLoading=false;tourPlayer.open(tour,readTourCursor());
   Object.assign(place,{sources:tour.sources?.length?tour.sources:place.sources,officialLinks:tour.officialLinks||place.officialLinks,searchLinks:tour.searchLinks||place.searchLinks,materialsLoading:false});renderMaterials($('story-materials'),place,LANGUAGE);

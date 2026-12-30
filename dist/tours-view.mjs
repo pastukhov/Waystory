@@ -1,16 +1,24 @@
 import {t} from './i18n.mjs';
 import {estimatedSeconds} from './duration.mjs';
 const views=new WeakMap();
-export function renderTour(container,tour,{onPrimary,onTopic,onRetry,selected,action='start',completedChapterIds=[]}={}){
+export function renderTour(container,tour,{onReplan,onPrimary,onTopic,onRetry,selected,action='start',completedChapterIds=[]}={}){
  const previous=views.get(container),same=previous?.id===tour?.id;
  const view=same?previous:{id:tour?.id,reader:null,chapterId:null,text:null};views.set(container,view);
  const focused=container.contains(document.activeElement)?document.activeElement?.dataset?.tourFocus:null;
  const make=(tag,text,className)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(className)el.className=className;return el};
  const button=(text,callback,key,value='',className='button secondary')=>{const b=make('button',text,className);b.type='button';b.dataset[key]=value;b.dataset.tourFocus=key+':'+value;b.onclick=callback;return b};
  const nodes=[];container.hidden=false;container.dataset.current=selected?.id||'';
- if(!tour){container.replaceChildren(make('p',t('Готовим план экскурсии…'),'muted'));return}
+ if(!tour||tour.status==='planning'){container.replaceChildren(make('p',t('Готовим план экскурсии…'),'muted'));return}
  if(tour.status==='failed'){container.replaceChildren(make('p',t('Не удалось подготовить экскурсию. Попробуйте открыть место снова.'),'inline-message'));return}
- const labels={preparing:'Готовим главу…',start:'Слушать экскурсию',resume:'Продолжить',continue:'Продолжить',pause:'Ⅱ Пауза',restart:'Слушать заново',retry:'Повторить главу',unavailable:'Готовим план экскурсии…'};
+ if(tour.status==='ready'&&action==='unavailable'){
+  const insufficient=tour.chapters.length&&tour.chapters.every(c=>c.status==='insufficient');
+  const note=make('p',t(insufficient?'Для экскурсии не хватило подтверждённых материалов.':'Нет доступных глав для прослушивания.'),'inline-message');
+  note.setAttribute('role','status');
+  container.replaceChildren(note);
+  if(insufficient&&onReplan)container.append(button(t('Повторить поиск материалов'),()=>onReplan(tour.id),'tourReplan'));
+  return;
+ }
+ const labels={preparing:'Готовим главу…',start:'Слушать экскурсию',resume:'Продолжить',continue:'Продолжить',pause:'Ⅱ Пауза',restart:'Слушать заново',retry:'Повторить главу'};
  const primary=button(t(labels[action]),onPrimary,'tourPrimary','','button primary');primary.disabled=['unavailable','preparing'].includes(action)||tour.status!=='ready';nodes.push(primary);
  nodes.push(make('h3',t('Главы экскурсии')));
  const list=make('ol',null,'tour-topics');list.setAttribute('aria-label',t('Главы экскурсии'));

@@ -31,7 +31,7 @@ export async function handleTourRoute(req,res,{auth,tours,settings={},readJson,j
   }
   const body=await readJson(req);
   if(!id){
-   if(!only(body,['placeId','language'])||typeof body.placeId!=='string'||body.placeId.length>300||!placeId.test(body.placeId)||!['ru','en'].includes(body.language))invalid();
+   if(!only(body,['placeId','language','retryTourId'])||('retryTourId' in body&&(typeof body.retryTourId!=='string'||!tourId.test(body.retryTourId)))||typeof body.placeId!=='string'||body.placeId.length>300||!placeId.test(body.placeId)||!['ru','en'].includes(body.language))invalid();
    const result=await tours.start(user.id,body);
    return send(result.status,result.status===200?{tourId:result.tourId,status:'ready',tour:result.tour}:{tourId:result.tourId,status:'planning'});
   }
