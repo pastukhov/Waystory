@@ -78,14 +78,14 @@ test('next dependency merge requires successful actual deployment of current mai
   assert.equal(exactDeployment(deploy,[jobs[0],{...jobs[1],conclusion:'skipped'}],base,repo,9),false);
 });
 
-test('mock GitHub transaction: exact merge followed by dispatch; stale main and missing review fail closed', async () => {
+test('mock GitHub transaction: merge with separate credentials and no dispatch; stale main and missing review fail closed', async () => {
   const {createServer}=await import('node:http');
   const {spawn}=await import('node:child_process');
   const {once}=await import('node:events');
   const {fileURLToPath}=await import('node:url');
   const base='c'.repeat(40), mergedSha='d'.repeat(40), advanced='e'.repeat(40);
   const root='/repos/pastukhov/Waystory';
-  for(const scenario of ['dry','merge','stale','missing-review','missing-ci','stale-ci-base','unsigned','no-deploy','review-rerun','ci-rerun','recovery-unrelated','recovery-red','unrelated-deploy','failed-deploy','pending-deploy']) {
+  for(const scenario of ['dry','merge','no-token','stale','missing-review','missing-ci','stale-ci-base','unsigned','no-deploy','review-rerun','ci-rerun','recovery-unrelated','recovery-red','unrelated-deploy','failed-deploy','pending-deploy']) {
     const recovery=scenario.startsWith('recovery-');
     let main=base,isMerged=recovery,reviewReads=0,ciReads=0;
     const writes=[];
@@ -119,7 +119,7 @@ test('mock GitHub transaction: exact merge followed by dispatch; stale main and 
       else if(path===`/commits/${sha}/status`) result={statuses:scenario==='missing-review'?[]:[{context:'Codex review complete',state:'success',target_url:'https://github.com/pastukhov/Waystory/actions/runs/99'}]};
       else if(path==='/actions/runs/99') result={id:99,workflow_id:8,head_sha:base,status:'completed',conclusion:'success',head_repository:repo,event:'workflow_run'};
       else if(path==='/issues/7/comments') {reviewReads++;result=scenario==='review-rerun'&&reviewReads>1?[{...summary,body:summary.body.replace('completed','running')}]:[summary];}
-      else if(path==='/pulls/7/merge'&&req.method==='PUT') {writes.push([path,JSON.parse(body)]);isMerged=true;main=scenario==='stale'?advanced:mergedSha;result={merged:true,sha:mergedSha};}
+      else if(path==='/pulls/7/merge'&&req.method==='PUT') {assert.equal(req.headers.authorization,'Bearer fixture-merge');writes.push([path,JSON.parse(body)]);isMerged=true;main=scenario==='stale'?advanced:mergedSha;result={merged:true,sha:mergedSha};}
       else if(path==='/actions/workflows/ci.yml/dispatches'&&req.method==='POST') {writes.push([path,JSON.parse(body)]);res.writeHead(204);res.end();return;}
       else {res.writeHead(404);res.end();return;}
       res.setHeader('content-type','application/json');res.end(JSON.stringify(result));
@@ -127,12 +127,12 @@ test('mock GitHub transaction: exact merge followed by dispatch; stale main and 
     server.listen(0,'127.0.0.1');await once(server,'listening');
     try {
       const api=`http://127.0.0.1:${server.address().port}`;
-      const child=spawn(process.execPath,[fileURLToPath(new URL('../scripts/dependabot-delivery.mjs',import.meta.url))],{env:{...process.env,GITHUB_API_URL:api,GITHUB_GRAPHQL_URL:api+'/graphql',GITHUB_REPOSITORY:'pastukhov/Waystory',GITHUB_SHA:base,GH_TOKEN:'fixture-not-a-token',DEPENDABOT_APPLY:scenario==='dry'?'false':'true'},stdio:['ignore','pipe','pipe']});
+      const child=spawn(process.execPath,[fileURLToPath(new URL('../scripts/dependabot-delivery.mjs',import.meta.url))],{env:{...process.env,GITHUB_API_URL:api,GITHUB_GRAPHQL_URL:api+'/graphql',GITHUB_REPOSITORY:'pastukhov/Waystory',GITHUB_SHA:base,GH_TOKEN:'fixture-not-a-token',DEPENDABOT_MERGE_TOKEN:scenario==='no-token'?'':'fixture-merge',DEPENDABOT_APPLY:scenario==='dry'?'false':'true'},stdio:['ignore','pipe','pipe']});
       let output='';child.stdout.on('data',d=>output+=d);child.stderr.on('data',d=>output+=d);
-      const [code]=await once(child,'close');assert.equal(code,0,scenario+': '+output);
+      const [code]=await once(child,'close');assert.equal(code,scenario==='no-token'?1:0,scenario+': '+output);
+      if(scenario==='no-token')assert.match(output,/dedicated merge token/);
       const mergeWrite=['/pulls/7/merge',{sha,merge_method:'squash'}];
-      const dispatchWrite=['/actions/workflows/ci.yml/dispatches',{ref:'main',inputs:{expected_main_sha:mergedSha,delivery_pr:'7'}}];
-      assert.deepEqual(writes,['merge','unrelated-deploy'].includes(scenario)?[mergeWrite,dispatchWrite]:scenario==='stale'?[mergeWrite]:scenario==='recovery-unrelated'?[['/actions/workflows/ci.yml/dispatches',{ref:'main',inputs:{expected_main_sha:base,delivery_pr:'7'}}]]:[],scenario);
+      assert.deepEqual(writes,['merge','unrelated-deploy','stale'].includes(scenario)?[mergeWrite]:[],scenario);
     } finally {server.close();await once(server,'close');}
   }
 });
