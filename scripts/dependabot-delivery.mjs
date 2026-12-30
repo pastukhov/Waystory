@@ -49,9 +49,9 @@ export function deliveryNeeded(main,pr,runs) {
 export function validDeliveryIntent({sha,expected,main,actor,pr}) {
   return shaOk(sha) && sha===expected && sha===main && actor==='github-actions[bot]' && bot(pr) && pr.merged===true && pr.merge_commit_sha===sha;
 }
-async function api(path, method='GET', payload) {
+async function api(path, method='GET', payload, token=process.env.GH_TOKEN) {
   const response = await fetch(`${process.env.GITHUB_API_URL}/${path}`, {
-    method, headers:{Authorization:`Bearer ${process.env.GH_TOKEN}`,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},
+    method, headers:{Authorization:`Bearer ${token}`,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},
     ...(payload ? {body:JSON.stringify(payload)} : {}), signal:AbortSignal.timeout(20000),
   });
   if (!response.ok) throw new Error(`${method} ${path}: HTTP ${response.status}`);
@@ -88,22 +88,6 @@ async function main() {
   const ci=await api(`${root}/actions/workflows/ci.yml`), review=await api(`${root}/actions/workflows/codex-review.yml`), deploy=await api(`${root}/actions/workflows/deploy.yml`);
   const current=await mainSha();
   if(apply && process.env.GITHUB_SHA!==current) throw new Error('Merge workflow no longer runs current trusted main');
-  // Repair a missing post-merge dispatch after a previous transient error.
-  const dispatch=async(pr,expected)=>{
-    const actual=await mainSha();
-    const runs=await pages(`${root}/actions/workflows/ci.yml/runs?head_sha=${expected}`,'workflow_runs');
-    for (const run of runs) if(run.event==='workflow_dispatch' && run.actor?.login==='github-actions[bot]' && run.status==='completed') {
-      const jobs=await pages(`${root}/actions/runs/${run.id}/jobs`,'jobs');
-      run.deliveryIntent=jobs.find(j=>j.name==='Dependabot delivery intent')?.conclusion;
-    }
-    if(actual!==expected || !deliveryNeeded(actual,pr,runs) || await mainSha()!==expected) return;
-    console.log(`Dispatch required for merged PR #${pr.number}, ${expected}`);
-    if(apply) await api(`${root}/actions/workflows/ci.yml/dispatches`,'POST',{ref:'main',inputs:{expected_main_sha:expected,delivery_pr:String(pr.number)}});
-  };
-  for(const candidate of await pages(`${root}/commits/${current}/pulls`)) {
-    const pr=await getPr(candidate.number);
-    if(bot(pr)&&pr.merged&&pr.merge_commit_sha===current) await dispatch(pr,current);
-  }
   const deployed=async()=>{
     const actual=await mainSha();
     if(actual!==current) return false;
@@ -156,11 +140,14 @@ async function main() {
     const fresh=await getPr(pr.number);
     if(fresh.state!=='open'||fresh.draft||fresh.head.sha!==sha||fresh.mergeable_state!=='clean'||!await upToDate(fresh)) continue;
     // Expected head, no force/admin/bypass. Native branch protection remains authoritative.
-    const merged=await api(`${root}/pulls/${pr.number}/merge`,'PUT',{sha,merge_method:'squash'});
+    // A merge by GITHUB_TOKEN suppresses push CI. Only use the separate
+    // credential for the protected merge itself, never for read operations.
+    const token=process.env.DEPENDABOT_MERGE_TOKEN;
+    if(!token || token===process.env.GH_TOKEN) throw new Error('A dedicated merge token is required for push CI');
+    const merged=await api(`${root}/pulls/${pr.number}/merge`,'PUT',{sha,merge_method:'squash'},token);
     if(!merged.merged||!shaOk(merged.sha)) throw new Error('Merge was not confirmed');
     const readback=await getPr(pr.number);
     if(!readback.merged||readback.merge_commit_sha!==merged.sha) throw new Error('Merge readback mismatch');
-    await dispatch(readback,merged.sha);
     break; // At most one merge per run; each next PR needs fresh strict CI.
   }
 }

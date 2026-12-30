@@ -6,30 +6,27 @@ A mobile-first city audio guide pilot. Explore a place, listen to its story, and
 
 ## Current status
 
-This is a **pilot with an optional Yandex AI Studio backend**. The interface, titles/stories/answers, speech and voice questions follow the first supported browser language (Russian or English; English fallback). Google sign-in is required for AI stories, questions, photos and speech; authenticated AI/TTS request counts are unlimited.
+This is a **pilot with an optional OpenAI backend**. The interface, titles/stories/answers, speech and voice questions follow the first supported browser language (Russian or English; English fallback). Google sign-in is required for AI stories, questions, photos and speech; authenticated AI/TTS request counts are unlimited.
 
 Implemented:
 
 - Search-first home with no preselected city. Open-data POIs from OSM, Wikidata, Wikipedia and Wikivoyage.
-- Cloud MP3 playback with pause/resume and speech-rate control; automatic device voice fallback when cloud narration fails.
+- Cloud audio playback with pause/resume and speech-rate control; automatic device voice fallback when cloud narration fails.
 - Cumulative short, standard, and detailed stories. Higher levels append connected new material; thin sources honestly expose fewer levels. Completed sections are not repeated when depth changes; an interrupted section restarts from its beginning.
 - AI follow-up questions with heard context and a return to the main story; prepared answers in demo mode.
 - Server-side open-source search and nearby discovery, native/local names and Google Maps links.
 - Favorites and listening history stored on the current device.
 - Photo selection and recognition through a vision model when AI is configured.
 
-Set `ROUTERAI_API_KEY` through GitHub Actions secrets to enable AI stories,
-questions, photo recognition and cloud narration. See [RouterAI setup](docs/ROUTERAI.md). Without credentials AI is unavailable; open-data search remains available.
-The browser never receives provider credentials. See [Yandex setup](docs/YANDEX-AI.md)
-for model choices, limits, VM migration and live verification. Legacy Yandex settings remain available for an explicit rollback.
-
+Set `OPENAI_API_KEY` in GitHub Actions secrets. For local use, run `npm ci` and set `AI_PROVIDER=openai` and `TTS_PROVIDER=openai` with that key on the server.
 Provider coverage, story factual accuracy, actual phone audio and background playback require live testing. Keep the app open during this pilot.
 
 ## Run locally
 
-Requires Node.js 22 or newer. No dependency installation is needed.
+Requires Node.js 22 or newer.
 
 ```sh
+npm ci
 npm start
 ```
 
@@ -69,7 +66,7 @@ After changing `.env`, run `docker compose up -d --force-recreate` to pass the n
 
 Compose injects `.env` at container startup via `env_file`. The file is excluded from Git and the Docker build context, and is never copied into the image. Runtime code reads these values from `process.env`; the browser receives no environment variables. Use single quotes for values containing `$` or `#`. Environment variables are visible to users with Docker administrative access; this is environment injection, not Docker secrets storage.
 
-The image runs as the non-root `node` user with a healthcheck. Compose uses a read-only filesystem, drops Linux capabilities, and starts Node through an init process. No npm dependencies or build-time secrets are needed.
+The image runs as the non-root `node` user with a healthcheck. Compose uses a read-only filesystem, drops Linux capabilities, and starts Node through an init process. The image installs locked dependencies without lifecycle scripts.
 
 The Yandex settings in `.env.example` configure the server adapter. Both the API key and folder ID are required to enable live mode. Model names can be changed independently for stories, questions and photos.
 
@@ -95,7 +92,7 @@ dist/                  Static app source, ready for hosting
   art.mjs, assets/     Original stylized SVG illustrations
 server/index.mjs       Static server and bounded AI API
 server/guide.mjs       Yandex adapter, prompts, validation and story cache
-server/tts.mjs         Cloud synthesis and bounded MP3 cache
+server/tts.mjs         Cloud synthesis and bounded audio cache
 server/places/        Source-aware place model, SQLite catalog and discovery
 server/sources/       Open providers, policies, collection, optional paid enrichment
 tests/                 Dependency-free Node tests
@@ -118,7 +115,7 @@ budget or per-user billing. There is no account authentication in this pilot.
 
 Sample stories link to their Wikipedia sources; historical claims still need editorial verification before commercial use. Live Wikipedia text links back to its article, where attribution, revision history, and licensing terms can be found. Wikimedia images require a separate attribution/license audit before commercial launch. Sample illustrations are stylized drawings, not photographs.
 
-Location is requested once when the page opens, subject to browser permission; there is no continuous tracking. Nearby places load automatically. If location is denied or unavailable, manual search remains available and the user can explicitly retry. Manual searches take precedence over late geolocation results. Favorites and history use localStorage. A place enters listening history after a speech section finishes, not merely after opening its card. The user can clear listening history. In cloud mode, spoken text is sent to the configured speech provider and audio is cached in server memory. Device voice is used in demo mode. Nearby discovery sends coordinates to Russian, English and Turkish Wikipedia, expanding from 1.5 to 5 and 10 km when fewer than five places are found; the UI reports radius and approximate GPS accuracy. Article coverage is not a complete map of sights. With AI enabled, source text and questions are sent to the configured AI provider; photos are sent only after pressing the recognition button. Photos are not saved by this server. Production uses RouterAI and its upstream providers; Yandex logging controls do not apply.
+Location is requested once when the page opens, subject to browser permission; there is no continuous tracking. Nearby places load automatically. If location is denied or unavailable, manual search remains available and the user can explicitly retry. Manual searches take precedence over late geolocation results. Favorites and history use localStorage. A place enters listening history after a speech section finishes, not merely after opening its card. The user can clear listening history. In cloud mode, spoken text is sent to the configured speech provider and audio is cached in server memory. Device voice is used in demo mode. Nearby discovery sends coordinates to Russian, English and Turkish Wikipedia, expanding from 1.5 to 5 and 10 km when fewer than five places are found; the UI reports radius and approximate GPS accuracy. Article coverage is not a complete map of sights. With AI enabled, source text and questions are sent to the configured AI provider; photos are sent only after pressing the recognition button. Photos are not saved by this server. Production sends AI requests and narration text directly to OpenAI; Yandex logging controls do not apply.
 
 ## Pull request checks
 
@@ -135,14 +132,14 @@ image input, structured outputs and reasoning effort `none`. Requests go to
 `https://api.openai.com/v1/chat/completions`. Speech uses its own `TTS_PROVIDER`.
 Metrics identify direct calls as `openai_ai`.
 
-The legacy VM deployment sets both providers to RouterAI when the RouterAI
-secret is present. It does not install the OpenAI key.
+OpenAI narration uses `gpt-realtime-2.1-mini` over a server-side WebSocket.
+Completed PCM audio is delivered as mono 24 kHz WAV. Speech failures retain
+the existing device-voice fallback.
 
-## Deployment on your VM
+## Production
 
-For `ws.nayg.ru` behind the existing dogovorovoi Nginx, follow
-[the VM deployment guide](docs/VM-DEPLOY.md). It covers the persistent `.env`,
-TLS certificate, separate runner, and deployments after successful main CI.
+See [host setup](deploy/host/README.md) for the signed GHCR delivery, TLS
+and data migration. The old VM guide and RouterAI settings are historical.
 
 ## Browser language and narrative depth
 
@@ -178,7 +175,9 @@ Signed-in invited users have unlimited request counts by default (`AUTHENTICATED
 
 ### Remote operations
 
-[Operations workflow and runbook](docs/operations.md) provide diagnostics, small paid provider probes, restart and previous-image rollback through the existing GitHub Runner. An assistant can request these via `ops/request.json` in a PR; no manual SSH command is needed. Ordinary successful deployments run free diagnostics only.
+Operations checks sign-in and anonymous access through the production proxy.
+Manual ai-test and speech-test run paid synthetic probes on GitHub-hosted
+runners. Use a reviewed revert on main for rollback.
 
 Каталог дополнительных источников хранится отдельно от аккаунтов (`SOURCE_DB_PATH`).
 Открытые источники включены по умолчанию; `MULTISOURCE_ENABLED=false` возвращает прежний поиск.

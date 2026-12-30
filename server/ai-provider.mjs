@@ -1,7 +1,7 @@
 // Fixed endpoints prevent credentials from being sent to configurable hosts.
 export function selectedProvider(env,kind){
  const value=env[kind==='speech'?'TTS_PROVIDER':'AI_PROVIDER']||(env.ROUTERAI_API_KEY?.trim()?'routerai':'yandex');
- if(!['routerai','yandex'].includes(value)&&!(kind==='ai'&&value==='openai'))throw new Error('Invalid AI/TTS provider');
+ if(!['routerai','yandex','openai'].includes(value))throw new Error('Invalid AI/TTS provider');
  return value;
 }
 export function routerModel(env,name,fallback){

@@ -16,7 +16,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cp "$project_root/Dockerfile" "$project_root/compose.yaml" "$project_root/.dockerignore" "$project_root/package.json" "$smoke_dir/"
+cp "$project_root/Dockerfile" "$project_root/compose.yaml" "$project_root/.dockerignore" "$project_root/package.json" "$project_root/package-lock.json" "$smoke_dir/"
 cp -R "$project_root/dist" "$project_root/server" "$smoke_dir/"
 cat > "$smoke_dir/.env" <<'ENV'
 PORT=18080

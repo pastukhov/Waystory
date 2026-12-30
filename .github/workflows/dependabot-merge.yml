@@ -9,21 +9,16 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: 'Merge eligible PRs and dispatch delivery (requires explicit repository opt-in)'
+        description: 'Merge eligible PRs (requires explicit repository opt-in)'
         type: boolean
         default: false
 
-# Never run PR code here. The one-time activation interlock is necessary while
-# GitHub-token merge -> explicit main CI dispatch -> production Deploy remains
-# unverified on a live canary. Removing it before the delivery contract is proven
-# can silently merge security fixes without deploying them. Once activated, all
-# eligible reviewed PRs advance automatically; there is no per-PR approval.
-# Retire this temporary guard in a reviewed change after the live canary passes.
+# Use a dedicated merge credential so the resulting push triggers CI.
 permissions:
-  contents: write
+  contents: read
   pull-requests: read
   issues: read
-  actions: write
+  actions: read
   statuses: read
   checks: read
 concurrency:
@@ -49,5 +44,6 @@ jobs:
       - name: Check and merge eligible PRs
         env:
           GH_TOKEN: ${{ github.token }}
+          DEPENDABOT_MERGE_TOKEN: ${{ secrets.WAYSTORY_DEPENDABOT_MERGE_TOKEN }}
           DEPENDABOT_APPLY: ${{ vars.WAYSTORY_DEPENDABOT_AUTOMERGE == 'true' && (github.event_name != 'workflow_dispatch' || inputs.apply) }}
         run: node scripts/dependabot-delivery.mjs

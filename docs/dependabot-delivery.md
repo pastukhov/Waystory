@@ -1,7 +1,7 @@
 # Dependabot delivery contract
 
 Dependabot alerts and security PRs are enabled separately in GitHub settings.
-The current project has no npm runtime dependencies; Docker and GitHub Actions
+Docker and GitHub Actions
 are covered by the existing weekly Dependabot config.
 
 The `Dependabot merge` workflow runs from trusted `main`, after review completion
@@ -31,49 +31,10 @@ The GitHub default public `pull_request_target` block remains the normal policy.
 If a separately approved owner-only temporary policy is needed to bootstrap the
 old protected check, remove that policy immediately after this migration.
 
-The GitHub workflow token may suppress `push`-triggered workflows when it merges.
-After verifying the merged PR's exact SHA is current main, the automation
-explicitly dispatches CI with `expected_main_sha` and `delivery_pr`. A dedicated
-CI job verifies the GitHub Actions actor, current main and actual merged
-Dependabot PR; aggregate CI requires its success. Deployment permits the normal
-successful main push CI path, or a successful bot-dispatched main CI with the
-successful intent job. The existing deploy script performs its own main SHA
-check immediately before the production operation. A later merge can supersede an
-older SHA; it must never deploy stale main. The periodic run can recover a prior
-missing dispatch, but does not duplicate an actual existing delivery CI run or
-retry red CI. A completed unrelated bot dispatch with a skipped delivery-intent
-job does not suppress recovery. A new automatic dependency merge requires the
-latest real `Deploy` workflow for the exact current main SHA to have succeeded
-(including the production deploy job), so a pending/failed deployment cannot
-be overtaken by another dependency merge.
-
-## Controlled activation
-
-The one-time activation interlock is a concrete technical dependency of this
-migration, not a feature flag or an extra approval for each dependency change.
-The old production deploy accepted only push-triggered CI, but a merge by the
-workflow token can suppress that event. The explicit dispatch route is now on
-main; the owner-originated deployment has succeeded, while an eligible real
-dependency bot merge and subsequent dispatch still need a live canary. A mock transaction and draft-branch CI
-cannot establish the live dispatch actor, post-merge CI event, or production
-deployment. Enabling the merger before that contract is exercised risks having
-security patches in main without a deployed fix. Once the canary succeeds and
-the variable is enabled, subsequent eligible PRs advance automatically, with no
-per-PR approval. After a successful live canary verifies the full delivery path,
-retire the temporary variable guard in a normal reviewed PR; keep the exact
-SHA/CI/Codex/branch-protection and safe-update checks, with no permanent
-additional activation requirement. Before rollout, confirm the
-required main protection still includes **Required checks** and **Codex review
-complete** with strict/up-to-date enforcement and no administrator bypass. After
-owner accepts and merges the workflow code, run `Dependabot merge` manually with
-`apply=false` to observe eligible candidates and absence of merge/deploy. No
-credential or runner changes are required. If Codex does not review Dependabot
-PRs automatically, leave the PR blocked and request an actual review; do not
-synthesize a status. Verify a new real Dependabot PR triggers CI and review status
-for its exact SHA. Only then enable repository variable
-`WAYSTORY_DEPENDABOT_AUTOMERGE=true` with the owner's explicit approval and use one
-eligible verified patch-only PR as a canary: inspect the merge commit, the bot-dispatched
-CI and delivery-intent, and exact main production deployment/health. Stop by
-removing the variable if any contract differs. Do not promote Node 25 or any
-unsupported major as a canary. A draft PR or local fake GitHub tests are not
-proof of live GitHub event behavior or production delivery.
+An automatic merge requires both WAYSTORY_DEPENDABOT_AUTOMERGE=true and a
+dedicated WAYSTORY_DEPENDABOT_MERGE_TOKEN in GitHub Secrets. Scope the token
+to this repository and protected PR merges without bypass privileges. The
+workflow token handles reads only. The merge must produce a normal push to
+main that triggers CI. Only the original successful push CI can release.
+The next automatic merge waits for proof of successful deployment of the
+current main commit. A missing merge credential blocks writes.
