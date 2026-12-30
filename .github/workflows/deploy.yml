@@ -73,11 +73,10 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_ALLOWED_EMAILS: ${{ secrets.GOOGLE_ALLOWED_EMAILS }}
           METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
-          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-          BRAVE_SEARCH_API_KEY: ${{ secrets.BRAVE_SEARCH_API_KEY }}
+          TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
           GLOBAL_SOURCE_DISCOVERY_ENABLED: ${{ secrets.GLOBAL_SOURCE_DISCOVERY_ENABLED }}
-          GLOBAL_WEB_USE_POLICY_JSON: ${{ secrets.GLOBAL_WEB_USE_POLICY_JSON }}
-          WEB_SEARCH_MAX_CALLS_PER_DAY: ${{ secrets.WEB_SEARCH_MAX_CALLS_PER_DAY }}
+          WEB_SEARCH_MAX_CALLS_PER_DAY: "120"
+          WEB_SEARCH_PROVIDER_ORDER: treg
         run: |
           set -euo pipefail
           umask 077
@@ -87,11 +86,8 @@ jobs:
           test "$main" = "$GITHUB_SHA"
           trap 'rm -f .env.tmp registry.json image.tmp' EXIT
           printf 'WAYSTORY_REVISION=%s\n' "$main" > .env.tmp
-          for name in OPENAI_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_ALLOWED_EMAILS METRICS_TOKEN TAVILY_API_KEY BRAVE_SEARCH_API_KEY GLOBAL_SOURCE_DISCOVERY_ENABLED GLOBAL_WEB_USE_POLICY_JSON WEB_SEARCH_MAX_CALLS_PER_DAY; do
+          for name in OPENAI_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_ALLOWED_EMAILS METRICS_TOKEN TREG_TOKEN GLOBAL_SOURCE_DISCOVERY_ENABLED WEB_SEARCH_PROVIDER_ORDER WEB_SEARCH_MAX_CALLS_PER_DAY; do
             value=${!name}
-            if [[ "$name" == GLOBAL_WEB_USE_POLICY_JSON ]]; then
-              value=$(jq -ce 'select(type=="object")' <<<"$value")
-            fi
             [[ -n "$value" && "$value" != *$'\n'* && "$value" != *$'\r'* ]] || { echo "Invalid $name"; exit 1; }
             printf '%s=%s\n' "$name" "$value" >> .env.tmp
           done

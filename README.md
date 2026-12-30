@@ -4,6 +4,8 @@
 
 A mobile-first city audio guide pilot. Explore a place, listen to its story, and change the level of detail while listening.
 
+Production web discovery uses [free Treg routes](docs/WEB-DISCOVERY.md) with the server-side Actions secret `TREG_TOKEN`.
+
 ## Current status
 
 This is a **pilot with an optional OpenAI backend**. The interface, titles/stories/answers, speech and voice questions follow the first supported browser language (Russian or English; English fallback). Google sign-in is required for AI stories, questions, photos and speech; authenticated AI/TTS request counts are unlimited.

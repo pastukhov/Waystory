@@ -1,4 +1,4 @@
-import {candidateUrl} from './search-provider.mjs';
+import {candidateUrl} from './candidate-url.mjs';
 const normalize=s=>String(s||'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const categories={viewpoint:['viewpoint','observation','смотров','panorama','belvédère'],museum:['museum','musée','bảo tàng','музей'],monument:['monument','memorial','памятник','đài'],castle:['castle','fortress','château','крепость'],tower:['tower','tháp','tour','башня']};
 function distance(a,b){const r=Math.PI/180,x=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;return 12742000*Math.atan2(Math.sqrt(x),Math.sqrt(Math.max(0,1-x)))}

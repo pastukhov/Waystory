@@ -21,7 +21,7 @@ export function createTourResearch({collect,search,loadPage=createOfficialPageLo
   const combined=signal?AbortSignal.any([signal,controller.signal]):controller.signal;
   let documents=[],statuses=[],context;const links=new Map(),urls=new Set(),hashes=new Set(),queue=[],seen=new Set(),domainCalls=new Map();
   let searchCalls=0,pageCalls=0;
-  const maxSearch=lower(budget.maxSearchCalls,LIMITS.maxSearchCalls),maxPages=lower(budget.maxPages,LIMITS.maxPages),maxDomain=lower(budget.maxPagesPerDomain,LIMITS.maxPagesPerDomain);
+  const maxSearch=lower(budget.maxSearchCalls,search?.freeOnly?LIMITS.maxFreeSearchCalls:LIMITS.maxSearchCalls),maxPages=lower(budget.maxPages,LIMITS.maxPages),maxDomain=lower(budget.maxPagesPerDomain,LIMITS.maxPagesPerDomain);
   const live=()=>{combined.throwIfAborted();if(now()>=deadline)throw Object.assign(Error('Research timeout'),{name:'TimeoutError'})};
   const add=doc=>{
    if(!doc||!['place','area'].includes(doc.scope)||typeof doc.id!=='string'||typeof doc.title!=='string')return;

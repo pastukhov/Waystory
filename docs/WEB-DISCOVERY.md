@@ -1,66 +1,51 @@
 # Global web discovery
 
-Selected-place discovery uses a configured ordered list of independent search adapters.
-The default is Tavily, followed by Brave Search API. Set
-`WEB_SEARCH_PROVIDER_ORDER=brave,tavily` to prefer Brave, or set it to one engine
-name to select that engine alone. Only `tavily` and `brave` are accepted.
-`GLOBAL_SOURCE_DISCOVERY_ENABLED=true` enables the acquisition integration.
+Production uses [Treg sponsored search](https://treg.to/free) for selected places and tours.
+Text generation and speech keep their existing provider.
 
 ## Credentials and deployment
 
-Install `TAVILY_API_KEY` and/or `BRAVE_SEARCH_API_KEY` in the VM environment.
-For automatic delivery, create the matching repository Actions secret. The deploy
-workflow passes the Brave secret as `WAYSTORY_BRAVE_SECRET` to the allowlisted
-settings installer. Missing Actions secrets preserve existing VM values. The
-installer validates all supplied secrets before changing the environment file,
-atomically replaces it with mode 0600, and never prints credentials. Credentials
-are sent only to each engine's fixed HTTPS API endpoint in authentication headers;
-HTTP redirects are rejected.
-
-The deployment installer currently enables global discovery and sets the shared
-budget to 10 calls/day. A missing Brave key leaves Tavily operational and reports
-Brave as `not_configured` if fallback is needed. Installing a key is required before
-Brave can recover a failed Tavily search; deploying support alone cannot do so.
+Set the repository Actions secret `TREG_TOKEN` and enable
+`GLOBAL_SOURCE_DISCOVERY_ENABLED=true`. Automatic deployment selects
+`WEB_SEARCH_PROVIDER_ORDER=treg` and writes the token to the private runtime
+environment. The server sends it only to fixed HTTPS endpoints on treg.to.
+Redirects are disabled. The query contains place names, locality, country and
+an optional research theme. No coordinates or session identifiers are appended.
 
 ## Fallback, deadlines, and budgets
 
-Tavily HTTP 401/403, 429, 5xx, transport errors and timeouts allow the next configured
-engine to run. HTTP 400 and a successful empty result do not trigger another paid
-search. Authentication/permission errors open a 15-minute process-local cooldown;
-other transient errors open a 60-second cooldown. Calls during cooldown skip that
-engine without spending budget, and the next request after expiry tests it again.
-Cooldowns reset on process restart. Successful searches clear their engine's cooldown.
+Only the following route IDs are allowed in Treg mode.
 
-`WEB_SEARCH_TIMEOUT_MS` (default 15000, maximum 60000) bounds the entire search and
-extraction operation. `WEB_SEARCH_PROVIDER_TIMEOUT_MS` (default 6000, maximum
-30000) bounds each upstream call, leaving time for fallback within the combined
-deadline. Caller cancellation stops fallback immediately. A successful Tavily search
-may perform one extraction request for up to three URLs; Brave has no extraction
-step. Failed extraction preserves search candidates and emits a partial outcome.
+- `treg.google.serp.maps:free` for places with coordinates during initial discovery or history research
+- `treg.web.search:free`
+- `treg.google.serp.organic:free`
+- `treg.bing.serp.organic:free`
 
-`WEB_SEARCH_MAX_CALLS_PER_DAY` is a shared UTC-day cap, persisted in SQLite. Every
-attempt counts, including failures and Tavily extraction. Existing official-web
-Tavily enrichment consumes the same cap. Atomic reservation checks aggregate usage
-and provider usage together; switching engines cannot increase the total allowance.
-`TAVILY_MAX_CALLS_PER_DAY` and `BRAVE_SEARCH_MAX_CALLS_PER_DAY` optionally cap each
-engine below the shared total; their default is the shared cap. Zero disables paid
-calls for the corresponding scope. Raising the cap does not erase prior usage.
+A verified match ends the search. Empty or ambiguous results, transient failures
+and HTTP 422 allow the next free route within the deadline. HTTP 429 pauses
+all Treg routes for 60 seconds. HTTP 401, 402, 403 or a reported nonzero cost
+stops the search and pauses them for 15 minutes. Cooldowns are process-local.
+Requests set `X-Treg-Route-Max-Cost` to zero and always use the sponsored suffix.
+
+SQLite reserves each attempt before sending it, including failed attempts.
+Production sets `WEB_SEARCH_MAX_CALLS_PER_DAY=120` across all routes, with a
+limit of 30 per route per UTC day and 12 per tour research run. Treg may apply
+lower or shared hourly limits. Zero disables search. The default deadlines are
+15000 ms overall and 6000 ms per attempt, controlled by `WEB_SEARCH_TIMEOUT_MS`
+and `WEB_SEARCH_PROVIDER_TIMEOUT_MS`. Caller cancellation stops fallback.
 
 ## Content permissions and status
 
-`GLOBAL_WEB_USE_POLICY_JSON` remains the existing Tavily-specific review. Tavily
-candidates use `web-search-reviewed`; this policy is never assigned to Brave.
-Brave candidates use `brave-search-unreviewed`: their titles and snippets can assist
-identity matching and provide source links, but cannot become story evidence,
-model input, generated narration, or cached source text. A Brave subscription does
-not establish content reuse permission. No unreviewed policy is registered.
+Treg titles, snippets and map coordinates help verify place identity and find
+links. The discovery policy grants no right to reuse snippets as evidence,
+input to the model, narration or cached source text. Linked materials must
+qualify separately. Diagnostic outcomes use `global-web` and the engine names
+`tregMaps`, `treg`, `tregGoogle` and `tregBing`.
 
-Outcomes retain the finite acquisition provider `global-web` and identify upstream
-service through `engine: tavily|brave`. Outcomes include only bounded status/reason,
-HTTP status, counts and durations; they never include queries, response bodies,
-credentials, or exception text. `access_denied` identifies HTTP 401/403;
-`cooldown: true` identifies a skipped known-failing engine. `configuredEngines`
-on the search provider exposes only names for health/configuration diagnostics.
+Legacy local configurations can select Tavily and Brave only with Treg mode
+off and no Treg token. Production supplies neither legacy key. Selecting Treg
+without a token disables search. Tavily-specific content permissions do not
+apply to Treg.
 
 ## Direct official materials
 
