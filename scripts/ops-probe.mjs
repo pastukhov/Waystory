@@ -18,6 +18,8 @@ if(mode==='diagnose'){
  const base='http://127.0.0.1:5173';
  const {aiProvider,selectedProvider}=await import(new URL('./server/ai-provider.mjs','file://'+process.cwd()+'/'));
  const ai=aiProvider(env);report({probe:'ai-settings',provider:ai.provider,enabled:ai.enabled,speechProvider:selectedProvider(env,'speech'),routerKeyConfigured:!!env.ROUTERAI_API_KEY});
+ const {modelMigrationStatus}=await import(new URL('./server/model-migration-probe.mjs','file://'+process.cwd()+'/'));
+ report({probe:'model-migration-settings',...modelMigrationStatus(env)});
  report({probe:'backup-search-settings',braveKeyConfigured:!!env.BRAVE_SEARCH_API_KEY});
  report({probe:'global-source-settings',enabled:env.GLOBAL_SOURCE_DISCOVERY_ENABLED==='true',keyConfigured:!!env.TAVILY_API_KEY,positiveBudget:Number(env.WEB_SEARCH_MAX_CALLS_PER_DAY||0)>0,policyConfigured:!!env.GLOBAL_WEB_USE_POLICY_JSON});
  report({probe:'source-settings',multisource:env.MULTISOURCE_ENABLED!=='false',webRequested:env.WEB_ENRICHMENT_ENABLED==='true',webKeyConfigured:!!env.TAVILY_API_KEY});
@@ -27,6 +29,9 @@ if(mode==='diagnose'){
   const r=await fetch(base+'/api/session',{signal:AbortSignal.timeout(5000)}),s=await r.json();report({probe:'session',status:r.status,googleConfigured:s.enabled===true,anonymous:s.user===null});if(!r.ok||s.user!==null)process.exitCode=1;
   for(const path of ['/api/guide','/api/speech']){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)});report({probe:path,status:r.status,anonymousDenied:r.status===(s.enabled?401:503)});if(r.status!==(s.enabled?401:503))process.exitCode=1;await r.body?.cancel()}
  }catch{report({probe:'application',error:'unreachable'});process.exitCode=1}
+}else if(mode==='model-migration-test'){
+ const {runModelMigrationProbe}=await import(new URL('./server/model-migration-probe.mjs','file://'+process.cwd()+'/'));
+ if(!await runModelMigrationProbe({env,report}))process.exitCode=1;
 }else if(mode==='kuskovo-tour-test'||mode==='tour-fixtures-test'){
  const path=mode==='kuskovo-tour-test'?'./server/tours/operations-probe.mjs':'./server/tours/fixtures.mjs';
  const module=await import(new URL(path,'file://'+process.cwd()+'/'));
