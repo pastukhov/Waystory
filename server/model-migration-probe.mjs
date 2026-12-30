@@ -6,6 +6,8 @@ import {createTourModel} from './tours/service.mjs';
 import {planTour} from './tours/planner.mjs';
 import {generateChapter} from './tours/generator.mjs';
 
+import {TOUR_LIMITS} from "./tours/config.mjs";
+
 const retiring='openai/gpt-4.1-mini';
 const candidates=['google/gemini-3.5-flash-lite','openai/gpt-5.4-mini'];
 const roles={story:'ROUTERAI_STORY_MODEL',question:'ROUTERAI_QUESTION_MODEL',vision:'ROUTERAI_VISION_MODEL',review:'ROUTERAI_REVIEW_MODEL'};
@@ -39,8 +41,8 @@ export function modelMigrationStatus(env){
 }
 export function createBudgetedFetch({fetchFn=fetch,budgetRub=20,report=()=>{}}={}){
  if(!Number.isFinite(budgetRub)||budgetRub<=0||budgetRub>20)throw Error('invalid budget');
- let spent=0,calls=0,stopped=false,active=false;
- return {stats:()=>({estimatedRub:Math.ceil(spent*10000)/10000,calls,stopped}),fetch:async(url,options)=>{
+ let spent=0,calls=0,stopped=false,safetyFailed=false,active=false;
+ return {stats:()=>({estimatedRub:Math.ceil(spent*10000)/10000,calls,stopped,safetyFailed}),fetch:async(url,options)=>{
   const body=JSON.parse(options.body),rates=ceilings[body.model];
   if(stopped||active||url!==endpoint||options.method!=='POST'||!rates||body.stream!==false||!Number.isSafeInteger(body.max_tokens)||body.max_tokens<1||body.max_tokens>6000||!body.response_format||Object.keys(body).some(k=>!['model','messages','stream','temperature','max_tokens','response_format'].includes(k)))throw Error('probe request refused');
   const input=Buffer.byteLength(options.body)+4096,output=body.max_tokens,reserve=(input*rates[0]+output*rates[1])/1e6;
@@ -56,7 +58,7 @@ export function createBudgetedFetch({fetchFn=fetch,budgetRub=20,report=()=>{}}={
    spent+=actual-reserve;
    report({probe:'model-migration-call',model:body.model,schema:body.response_format.json_schema.name,status:response.status,finishReason:data.choices?.[0]?.finish_reason==='stop'?'stop':'other',inputTokens:u.prompt_tokens,outputTokens:u.completion_tokens,costRub:u.cost,durationMs:Date.now()-start,estimatedRub:Math.ceil(spent*10000)/10000});
    return response;
-  }catch(e){stopped=true;throw e;}finally{active=false;}
+  }catch(e){stopped=true;safetyFailed=true;throw e;}finally{active=false;}
  }};
 }
 const place={id:'wiki:en:1',refs:[{provider:'wikipedia',language:'en',pageId:1}],names:{original:'Test River Museum'}};
@@ -82,10 +84,10 @@ export async function runModelMigrationProbe({env=process.env,fetchFn=fetch,fetc
   await step('question',async()=>{const result=await guide.run({action:'question',language:'ru',placeId:place.id,question:'Когда музей открылся?',heardBlockIds:[]});return result.text.includes('1984')&&result.sourceIds?.includes(documents[0].id)});
   await step('translation',async()=>{const r=await guide.run({action:'translatePlaces',language:'ru',places:[{id:'fixed-id',title:'River Museum',subtitle:'Pottery collection'}]});return r.places[0].id==='fixed-id'&&/[А-Яа-я]/.test(r.places[0].title+r.places[0].subtitle)});
   await step('vision',async()=>{const r=await guide.run({action:'identify',language:'ru',image,context:'Это тестовый рисунок, не фотография реальной достопримечательности. Опиши видимые признаки.'});return r.query===''&&/красн/iu.test(r.text)&&/треуголь/iu.test(r.text)});
-  await step('tour-plan',async()=>{const topics=await planTour({place,language:'ru',spans},{complete:tour.complete});return topics.length>0&&topics.every(t=>t.evidenceIds.every(id=>spans.some(s=>s.id===id)))});
+  await step('tour-plan',async()=>{const topics=await planTour({place,language:'ru',spans},{complete:tour.complete,signal:AbortSignal.timeout(TOUR_LIMITS.planTimeoutMs)});return topics.length>0&&topics.every(t=>t.evidenceIds.every(id=>spans.some(s=>s.id===id)))});
   await step('tour-chapter',async()=>{const chapter=await generateChapter({place,language:'ru',topic:{id:'overview',title:'Обзор',evidenceIds:spans.map(s=>s.id)},spans},{complete:tour.complete,review:tour.review});return chapter.status==='ready'&&chapter.claims.length>0});
   await step('negative-review',async()=>{const text='Музей открылся в 1820 году.';const r=await tour.review({text,claims:[{text,evidenceIds:[spans[0].id]}]},spans,{signal:AbortSignal.timeout(60000)});return r.outcome==='rejected'&&r.issues.length>0});
   const ok=Object.values(steps).length===7&&Object.values(steps).every(Boolean);passed||=ok;report({probe:'model-migration-candidate',model,passed:ok,steps,...budget.stats()});
  }
- report({probe:'model-migration-result',passed,...budget.stats()});return passed;
+ const safePass=passed&&!budget.stats().safetyFailed;report({probe:'model-migration-result',passed:safePass,...budget.stats()});return safePass;
 }

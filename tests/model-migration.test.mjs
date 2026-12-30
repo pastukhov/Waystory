@@ -34,7 +34,7 @@ test('bounded comparison exercises actual guide, review, tour and image adapters
   else if(name==='grounding')data={supported:true,issues:[],items:[{index:0,sourceId:'model-fixture-0',quote:'The Test River Museum opened in 1984.'}]};
   else if(name==='waystory_translatePlaces')data={places:[{id:'fixed-id',title:'Речной музей',subtitle:'Коллекция керамики'}]};
   else if(name==='waystory_identify'){assert.match(b.messages[1].content[1].image_url.url,/^data:image\/png;base64,/);assert.doesNotMatch(b.messages[1].content[0].text,/красн|треуголь/i);data={text:'Красный треугольник, не достопримечательность.',query:''};}
-  else if(name==='tour_plan')data={topics:[{title:'История',summary:'Дата открытия',evidenceIds:['e1'],status:'available',reason:null}]};
+  else if(name==='tour_plan'){assert.ok(options.signal instanceof AbortSignal,'tour plan must have bounded signal');data={topics:[{title:'История',summary:'Дата открытия',evidenceIds:['e1'],status:'available',reason:null}]};}
   else if(name==='tour_chapter')data={language:'ru',segments:[{text:'Музей открылся в 1984 году.',evidenceIds:['e1']}]};
   else if(name==='chapter_grounding'){const negative=b.messages[1].content.includes('1820');data=negative?{supported:false,issues:[{claimIndex:0,reason:'unsupported_claim'}]}:{supported:true,issues:[]};}
   else assert.fail(name);
@@ -44,6 +44,7 @@ test('bounded comparison exercises actual guide, review, tour and image adapters
  assert.equal(logs.filter(x=>x.probe==='model-migration-candidate'&&x.passed).length,2);
  for(const model of [gemini,'openai/gpt-5.4-mini'])assert.deepEqual(new Set(calls.filter(c=>c.model===model).map(c=>c.name)),new Set(['waystory_story','waystory_question','grounding','waystory_translatePlaces','waystory_identify','tour_plan','tour_chapter','chapter_grounding']));
  assert.ok(logs.at(-1).estimatedRub<20);assert.doesNotMatch(JSON.stringify(logs),/secret-not-for-logs|The Test River Museum|Красный треугольник/);
+ const anomalyLogs=[];assert.equal(await runModelMigrationProbe({env,fetchCatalog:catalog,fetchFn:async(url,options)=>{if(JSON.parse(options.body).model===gemini)return fake(url,options);return Response.json({usage:{prompt_tokens:2,completion_tokens:2,cost:100},choices:[{finish_reason:'stop'}]});},report:x=>anomalyLogs.push(x)}),false);assert.equal(anomalyLogs.at(-1).safetyFailed,true);assert.ok(anomalyLogs.at(-1).estimatedRub>100);
 });
 test('missing usage prevents any second paid request',async()=>{
  let calls=0;const b=createBudgetedFetch({fetchFn:async()=>{calls++;return Response.json({choices:[{finish_reason:'stop'}]})}}), options={method:'POST',body:JSON.stringify({model:gemini,messages:[],stream:false,max_tokens:10,response_format:{type:'json_schema',json_schema:{name:'grounding'}}})};
