@@ -50,6 +50,7 @@ export function createBudgetedFetch({fetchFn=fetch,budgetRub=20,report=()=>{}}={
    const response=await fetchFn(url,{...options,redirect:'error'});
    if(!response.ok){report({probe:'model-migration-call',model:body.model,schema:body.response_format.json_schema.name,status:response.status,durationMs:Date.now()-start});return response;}
    const data=await response.clone().json(),u=data.usage;
+   if(Number.isFinite(u?.cost)&&u.cost>reserve){spent+=u.cost-reserve;stopped=true;report({probe:'model-migration-billing-anomaly',model:body.model,costRub:u.cost,reservedRub:reserve});throw Error('probe cost exceeded reservation')}
    if(!Number.isSafeInteger(u?.prompt_tokens)||u.prompt_tokens<0||u.prompt_tokens>input||!Number.isSafeInteger(u?.completion_tokens)||u.completion_tokens<0||u.completion_tokens>output||!Number.isFinite(u.cost)||u.cost<0||u.cost>reserve){stopped=true;throw Error('probe usage missing or exceeded reservation')}
    const actual=u.cost;
    spent+=actual-reserve;
@@ -80,7 +81,7 @@ export async function runModelMigrationProbe({env=process.env,fetchFn=fetch,fetc
   await step('story',async()=>{const story=await guide.run({action:'story',language:'ru',placeId:place.id});return story.blocks.length>0&&story.blocks.every(b=>b.sourceIds?.length)&&/[А-Яа-я]/.test(story.blocks[0].text)});
   await step('question',async()=>{const result=await guide.run({action:'question',language:'ru',placeId:place.id,question:'Когда музей открылся?',heardBlockIds:[]});return result.text.includes('1984')&&result.sourceIds?.includes(documents[0].id)});
   await step('translation',async()=>{const r=await guide.run({action:'translatePlaces',language:'ru',places:[{id:'fixed-id',title:'River Museum',subtitle:'Pottery collection'}]});return r.places[0].id==='fixed-id'&&/[А-Яа-я]/.test(r.places[0].title+r.places[0].subtitle)});
-  await step('vision',async()=>{const r=await guide.run({action:'identify',language:'ru',image,context:'Это тестовый рисунок красного треугольника, а не фотография реальной достопримечательности.'});return !!r.text&&r.query===''&&/[А-Яа-я]/.test(r.text)});
+  await step('vision',async()=>{const r=await guide.run({action:'identify',language:'ru',image,context:'Это тестовый рисунок, не фотография реальной достопримечательности. Опиши видимые признаки.'});return r.query===''&&/красн/iu.test(r.text)&&/треуголь/iu.test(r.text)});
   await step('tour-plan',async()=>{const topics=await planTour({place,language:'ru',spans},{complete:tour.complete});return topics.length>0&&topics.every(t=>t.evidenceIds.every(id=>spans.some(s=>s.id===id)))});
   await step('tour-chapter',async()=>{const chapter=await generateChapter({place,language:'ru',topic:{id:'overview',title:'Обзор',evidenceIds:spans.map(s=>s.id)},spans},{complete:tour.complete,review:tour.review});return chapter.status==='ready'&&chapter.claims.length>0});
   await step('negative-review',async()=>{const text='Музей открылся в 1820 году.';const r=await tour.review({text,claims:[{text,evidenceIds:[spans[0].id]}]},spans,{signal:AbortSignal.timeout(60000)});return r.outcome==='rejected'&&r.issues.length>0});

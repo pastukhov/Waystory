@@ -33,7 +33,7 @@ test('bounded comparison exercises actual guide, review, tour and image adapters
   else if(name==='waystory_question')data={text:'Музей открылся в 1984 году.',sourceIds:['model-fixture-0']};
   else if(name==='grounding')data={supported:true,issues:[],items:[{index:0,sourceId:'model-fixture-0',quote:'The Test River Museum opened in 1984.'}]};
   else if(name==='waystory_translatePlaces')data={places:[{id:'fixed-id',title:'Речной музей',subtitle:'Коллекция керамики'}]};
-  else if(name==='waystory_identify'){assert.match(b.messages[1].content[1].image_url.url,/^data:image\/png;base64,/);data={text:'Красный треугольник, не достопримечательность.',query:''};}
+  else if(name==='waystory_identify'){assert.match(b.messages[1].content[1].image_url.url,/^data:image\/png;base64,/);assert.doesNotMatch(b.messages[1].content[0].text,/красн|треуголь/i);data={text:'Красный треугольник, не достопримечательность.',query:''};}
   else if(name==='tour_plan')data={topics:[{title:'История',summary:'Дата открытия',evidenceIds:['e1'],status:'available',reason:null}]};
   else if(name==='tour_chapter')data={language:'ru',segments:[{text:'Музей открылся в 1984 году.',evidenceIds:['e1']}]};
   else if(name==='chapter_grounding'){const negative=b.messages[1].content.includes('1820');data=negative?{supported:false,issues:[{claimIndex:0,reason:'unsupported_claim'}]}:{supported:true,issues:[]};}
@@ -54,4 +54,9 @@ test('current endpoint prices are required before any paid call; unrecognized or
  assert.equal(await verifyCandidatePricing(gemini,catalog),true);
  assert.equal(await verifyCandidatePricing(gemini,async()=>Response.json({data:{id:gemini,endpoints:[{variable_pricings:[],pricing:{prompt:0.1,completion:0.02},pricing_units:{prompt:'token',completion:'token'}}]}})),false);
  assert.equal(await runModelMigrationProbe({env,fetchFn:()=>assert.fail('paid request'),fetchCatalog:async()=>new Response('',{status:503})}),false);
+});
+
+test('provider billing anomaly stops comparison and reports the actual charged cost, not the reserved amount',async()=>{
+ const logs=[];let calls=0;const b=createBudgetedFetch({fetchFn:async()=>{calls++;return Response.json({usage:{prompt_tokens:2,completion_tokens:2,cost:5},choices:[{finish_reason:'stop'}]})},report:x=>logs.push(x)}),options={method:'POST',body:JSON.stringify({model:gemini,messages:[],stream:false,max_tokens:10,response_format:{type:'json_schema',json_schema:{name:'grounding'}}})};
+ await assert.rejects(b.fetch('https://routerai.ru/api/v1/chat/completions',options));assert.equal(b.stats().estimatedRub,5);assert.equal(logs[0].costRub,5);await assert.rejects(b.fetch('https://routerai.ru/api/v1/chat/completions',options));assert.equal(calls,1);
 });
