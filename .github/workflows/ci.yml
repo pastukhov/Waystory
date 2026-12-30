@@ -26,20 +26,14 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests (Node ${{ matrix.node }})
+    name: Tests (Dockerfile Node)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['22', '24']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: ${{ matrix.node }}
+      - uses: ./.github/actions/runtime-node
       - name: Syntax and unit tests
         run: |
           npm ci --ignore-scripts
@@ -82,9 +76,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
+      - uses: ./.github/actions/runtime-node
       - name: Install browser test tools
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1
@@ -105,9 +97,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
+      - uses: ./.github/actions/runtime-node
       - name: Verify the exact eligible merged main revision
         env:
           GH_TOKEN: ${{ github.token }}
