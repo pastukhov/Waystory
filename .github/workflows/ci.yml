@@ -42,6 +42,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Syntax and unit tests
         run: |
+          npm ci --ignore-scripts
           npm run check
           npm test
           node scripts/tour-fixtures.mjs

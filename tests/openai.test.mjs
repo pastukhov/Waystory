@@ -30,3 +30,44 @@ test('Direct OpenAI sends structured vision requests to the fixed API host',asyn
   assert.equal(request.body.max_tokens,undefined);
   assert.ok(JSON.stringify(request.body.messages).includes(image));
 });
+
+import {EventEmitter} from 'node:events';
+import {createSpeech} from '../server/tts.mjs';
+
+test('Realtime narration uses only the OpenAI key and caches completed WAV audio',async()=>{
+  let calls=0;
+  class Socket extends EventEmitter {
+    constructor(url,options){
+      super();
+      assert.equal(url,'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini');
+      assert.equal(options.headers.Authorization,'Bearer direct-test');
+      queueMicrotask(()=>this.emit('open'));
+    }
+    send(data){
+      calls++;
+      assert.equal(JSON.parse(data).response.input[0].content[0].text,'Hello');
+      this.emit('message',JSON.stringify({type:'response.output_audio.delta',delta:'AQIDBA=='}));
+      this.emit('message',JSON.stringify({type:'response.done',response:{status:'completed'}}));
+    }
+    terminate(){}
+  }
+  const speech=createSpeech({env:{...env,TTS_PROVIDER:'openai'},Socket});
+  for(let n=0;n<2;n++){
+    const audio=await speech.run({text:'Hello',language:'en'});
+    assert.equal(audio.toString('ascii',0,4),'RIFF');
+    assert.equal(audio.readUInt32LE(24),24000);
+    assert.deepEqual([...audio.subarray(44)],[1,2,3,4]);
+  }
+  assert.equal(calls,1);
+});
+
+test('Interrupted Realtime streams are closed and never cached',async()=>{
+  let closed=0;
+  class Socket extends EventEmitter {
+    constructor(){super();queueMicrotask(()=>this.emit('close'))}
+    terminate(){closed++}
+  }
+  const speech=createSpeech({env:{...env,TTS_PROVIDER:'openai'},Socket});
+  for(let n=0;n<2;n++)await assert.rejects(speech.run({text:'Hello'}),{status:502});
+  assert.equal(closed,2);
+});

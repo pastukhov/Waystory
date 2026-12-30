@@ -1,0 +1,14 @@
+[Unit]
+Description=Waystory
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/waystory
+LoadCredential=config.json:/opt/waystory/runtime/registry.json
+Environment=DOCKER_CONFIG=%d
+ExecStart=/usr/bin/docker compose -f compose.yaml --env-file runtime/image.env pull
+ExecStart=/usr/bin/docker compose -f compose.yaml --env-file runtime/image.env up -d --no-build --wait --wait-timeout 120
+TimeoutStartSec=300

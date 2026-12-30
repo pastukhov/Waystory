@@ -5,8 +5,9 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=5173
 
-# The pilot has no npm dependencies. Copy only runtime files, never .env.
+COPY package-lock.json ./
 COPY --chown=node:node package.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY --chown=node:node server/ ./server/
 COPY --chown=node:node dist/ ./dist/
 

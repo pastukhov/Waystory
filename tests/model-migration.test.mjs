@@ -11,9 +11,9 @@ test('reports effective retiring roles and override presence without credentials
  assert.equal(status.provider,'routerai');assert.equal(status.roles.story.model,gemini);assert.equal(status.roles.story.override,true);assert.equal(status.roles.review.model,old);assert.equal(status.roles.review.override,false);assert.equal(status.retiring,true);assert.doesNotMatch(JSON.stringify(status),/secret-not-for-logs/);
  assert.deepEqual(modelMigrationStatus({AI_PROVIDER:'yandex',YANDEX_API_KEY:'secret',YANDEX_FOLDER_ID:'private-folder'}),{provider:'yandex',enabled:true,retiring:false});
 });
-test('canary is excluded from automatic ops requests and uses one fixed manual identifier',()=>{
+test('retired RouterAI canary is excluded from operations',()=>{
  assert.throws(()=>validateRequest({id:'model-test-1',operation:'model-migration-test'}));
- const yaml=readFileSync(new URL('../.github/workflows/operations.yml',import.meta.url),'utf8');assert.match(yaml,/model-migration-test/);assert.match(yaml,/request_id="model-migration-20261230"/);assert.match(yaml,/WAYSTORY_EXPECT_REVISION/);
+ const yaml=readFileSync(new URL('../.github/workflows/operations.yml',import.meta.url),'utf8');assert.doesNotMatch(yaml,/model-migration-test/);
 });
 test('budget refuses unrelated routes, uncapped tokens, and excessive reservations before network',async()=>{
  let calls=0;const b=createBudgetedFetch({fetchFn:async()=>{calls++;return Response.json({usage:{prompt_tokens:2,completion_tokens:2},choices:[]})},budgetRub:0.01});

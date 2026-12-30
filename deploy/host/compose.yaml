@@ -1,0 +1,31 @@
+name: waystory
+services:
+  waystory:
+    image: ghcr.io/pastukhov/waystory@sha256:${IMAGE_SHA256:?missing digest}
+    env_file:
+      - path: /opt/waystory/runtime/.env
+        format: raw
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "5173"
+      AI_PROVIDER: openai
+      TTS_PROVIDER: openai
+      AUTH_DB_PATH: /app/data/waystory.sqlite
+      SOURCE_DB_PATH: /app/data/sources.sqlite
+      APP_ORIGIN: https://ws.nayg.ru
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - /var/lib/waystory/data:/app/data
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=32m,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"

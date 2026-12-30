@@ -2,7 +2,7 @@ import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {requestId,withRequestContext} from './request-context.mjs';
 
-const providers=['wikipedia','wikivoyage','wikidata','osm','tavily','brave','official_web','yandex_ai','yandex_tts','openai_ai','routerai_ai','routerai_tts'];
+const providers=['wikipedia','wikivoyage','wikidata','osm','tavily','brave','official_web','yandex_ai','yandex_tts','openai_ai','openai_tts','routerai_ai','routerai_tts'];
 const operations=['api','search','extract','story','question','identify','translatePlaces','review','speech','other'];
 const stages=['discovery','acquisition','generation','review','speech'];
 const outcomes=['success','error','timeout','cancelled','rejected','ready','limited','context_only','no_material','temporarily_unavailable','not_configured','budget_exhausted','policy_restricted','empty','partial'];
