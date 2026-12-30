@@ -81,7 +81,7 @@ test('live refresh uses newest exact full CI run and current PR, never stale eve
   const sha='a'.repeat(40), stale='b'.repeat(40), base='c'.repeat(40), advanced='d'.repeat(40), repo={id:123,full_name:'owner/repo'};
   const pr={number:42,state:'open',head:{sha,repo,ref:'feature/current'},base:{ref:'main',repo,sha:'c'.repeat(40)}};
   const run={id:7,workflow_id:5,name:'CI',event:'pull_request',status:'completed',conclusion:'success',head_sha:sha,head_branch:pr.head.ref,head_repository:repo,pull_requests:[pr]};
-  const jobs=['Tests (Node 22)','Tests (Node 24)','Docker smoke test','Browser language and audio','Required checks'].map(name=>({name,status:'completed',conclusion:'success'}));
+  const jobs=['Tests (Dockerfile Node)','Docker smoke test','Browser language and audio','Required checks'].map(name=>({name,status:'completed',conclusion:'success'}));
   let scenario='green'; const writes=[];
   const root='/repos/owner/repo';
   const server=createServer(async(req,res)=>{

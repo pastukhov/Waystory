@@ -5,7 +5,7 @@ const sha = 'a'.repeat(40), newer = 'b'.repeat(40), repo = {id: 42, full_name: '
 const base='c'.repeat(40), botUser={id:49699333,login:'dependabot[bot]',type:'Bot'};
 const pr = {number:7,user:botUser,commits:1,base:{ref:'main',repo,sha:base},head:{sha,repo,ref:'dependabot/github_actions/actions/checkout-4.4.1'},mergeable_state:'clean',state:'open'};
 const signed=[{sha,author:botUser,committer:{id:19864447,login:'web-flow'},commit:{verification:{verified:true,reason:'valid'}}}];
-const jobs = ['Tests (Node 22)','Tests (Node 24)','Docker smoke test','Browser language and audio','Required checks'].map(name=>({name,conclusion:'success',status:'completed'}));
+const jobs = ['Tests (Dockerfile Node)','Docker smoke test','Browser language and audio','Required checks'].map(name=>({name,conclusion:'success',status:'completed'}));
 const run = {id:1,workflow_id:5,head_sha:sha,head_branch:pr.head.ref,head_repository:repo,event:'pull_request',status:'completed',conclusion:'success',pull_requests:[{number:7,head:{sha,repo,ref:pr.head.ref},base:{ref:'main',repo,sha:base}}]};
 const docker = (before,after) => [{filename:'Dockerfile',status:'modified',additions:1,deletions:1,patch:`@@ -1 +1 @@\n-FROM node:${before}\n+FROM node:${after}`}];
 const actions = (before,after) => [{filename:'.github/workflows/ci.yml',status:'modified',additions:1,deletions:1,patch:`@@ -1 +1 @@\n-      - uses: actions/checkout@${sha} # v${before}\n+      - uses: actions/checkout@${newer} # v${after}`}];
@@ -38,10 +38,7 @@ test('base branch must be current and an ancestor, not just a clean merge',()=>{
 });
 test('CI must be authentic exact current PR run with every required job completed',()=>{
   assert.equal(exactCi(run,jobs,pr,repo,5),true);
-  const runtime={...jobs[0],name:'Tests (Dockerfile Node)'};
-  assert.equal(exactCi(run,[runtime,...jobs.slice(2)],pr,repo,5),true);
-  assert.equal(exactCi(run,[runtime,...jobs.slice(1)],pr,repo,5),false);
-  assert.equal(exactCi(run,[{...runtime,conclusion:'failure'},...jobs.slice(2)],pr,repo,5),false);
+  assert.equal(exactCi(run,[{...jobs[0],conclusion:'failure'},...jobs.slice(1)],pr,repo,5),false);
   for(const patch of [{head_sha:newer},{workflow_id:6},{event:'push'},{conclusion:'failure'},{pull_requests:[]},{pull_requests:[run.pull_requests[0],run.pull_requests[0]]},{pull_requests:[{...run.pull_requests[0],base:{...run.pull_requests[0].base,sha:newer}}]},{head_repository:{id:99}}]) assert.equal(exactCi({...run,...patch},jobs,pr,repo,5),false);
   assert.equal(exactCi(run,jobs.slice(1),pr,repo,5),false);
   assert.equal(exactCi(run,[...jobs,{...jobs[0],conclusion:'failure'}],pr,repo,5),false);
