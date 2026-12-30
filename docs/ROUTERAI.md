@@ -61,3 +61,19 @@ upstream providers. The Yandex-specific `x-data-logging-enabled` header is not s
 to RouterAI and is not a retention guarantee there. This server does not save photos.
 See [RouterAI documentation](https://routerai.ru/docs/guides/overview/quickstart)
 and [speech API](https://routerai.ru/docs/guides/overview/multimodal/text-to-speech).
+
+### Retirement check (2026-12-30)
+
+RouterAI announced `openai/gpt-4.1-mini` removal on 2027-01-14. The regular
+`diagnose` operation now reports the effective retiring model and whether each
+of the four roles has an explicit override, without logging credentials or
+unknown model names. The manual-only `model-migration-test` compares fixed
+Gemini 3.5 Flash Lite and GPT-5.4 Mini candidates with the real guide and tour
+adapters, public/synthetic fixtures, no TTS, no production data, and no model
+configuration changes. It skips paid requests when the active provider does not
+use the retiring model. The fixed request ID prevents repeat paid execution,
+including GitHub reruns. Requests reserve conservative token-cost estimates
+against the owner-approved 20 RUB budget; the reservation is reduced only for
+valid usage within the reserved bounds. No retries outside the bounded budget.
+Before each candidate, live public endpoint prices (including priority tiers) must fit conservative ceilings. Actual `usage.cost` in rubles is required and bounded by its reservation. Prices remain estimates until billed (not a provider-side hard limit). The two candidates omit deprecated temperature in the proposed request shape; existing model requests are unchanged. Do not select a
+candidate before all roles pass, including the negative evidence review.
