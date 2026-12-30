@@ -11,7 +11,13 @@ runs:
           echo 'Expected a versioned Node.js base image in Dockerfile' >&2
           exit 1
         fi
-        echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+        docker pull --quiet "$image"
+        version=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" | sed -n 's/^NODE_VERSION=//p')
+        if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo 'Missing or invalid NODE_VERSION in Node.js base image' >&2
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: ${{ steps.runtime.outputs.version }}
