@@ -46,7 +46,7 @@ export function tregAdapters({env,fetchFn,readJson}) {
           await response.body?.cancel().catch(()=>{});
           throw Object.assign(Error('Unexpected Treg charge'),{httpStatus:402});
         }
-        const data = await readJson(response);
+        const {output:data} = await readJson(response);
         const rows = maps ? data.places : data.results;
         if (!Array.isArray(rows)) throw Error('Invalid Treg response');
         return rows.slice(0,20).filter(Boolean).flatMap(row=>normalize(row,maps));

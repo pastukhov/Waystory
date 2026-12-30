@@ -9,6 +9,9 @@ const env={TREG_TOKEN:'test-only',WEB_SEARCH_PROVIDER_ORDER:'treg',WEB_SEARCH_MA
   TAVILY_API_KEY:'other-key',BRAVE_SEARCH_API_KEY:'other-key'};
 const context={names:['River Museum'],category:'museum',locality:'Hanoi',countryCode:'VN',
   identityLinks:['https://museum.example/'],coordinates:{lat:21.03,lon:105.85}};
+function tregResponse(output,options){
+  return Response.json({output,raw:{},_treg:{}},options);
+}
 function fixture(t,respond,settings=env){
   const store=createPlaceStore({dbPath:':memory:'});
   t.after(()=>store.close());
@@ -22,7 +25,7 @@ function fixture(t,respond,settings=env){
 }
 
 test('discovery only calls fixed free tools with isolated credentials and no location payload',async t=>{
-  const {provider,requests}=fixture(t,()=>Response.json({results:[],places:[]}));
+  const {provider,requests}=fixture(t,()=>tregResponse({results:[],places:[]}));
   const r=await provider.searchCandidates(context);
   assert.equal(r.calls,4);
   assert.deepEqual(requests.map(r=>r.url),['google.serp.maps','web.search','google.serp.organic','bing.serp.organic'].map(id=>'https://treg.to/call/treg.'+id+':free'));
@@ -37,8 +40,8 @@ test('discovery only calls fixed free tools with isolated credentials and no loc
 });
 
 test('maps checks name, category and distance before returning discovery links',async t=>{
-  const row={title:'River Museum',address:'Hanoi',website:'https://museum.example/visit',gps_coordinates:{latitude:21.03,longitude:105.85}};
-  const {provider}=fixture(t,()=>Response.json({places:[{...row,website:'https://wrong.example/',latitude:44,gps_coordinates:null},row]}));
+  const row={name:'River Museum',address:'Hanoi',website:'https://museum.example/visit',latitude:21.03,longitude:105.85};
+  const {provider}=fixture(t,()=>tregResponse({places:[{...row,website:'https://wrong.example/',latitude:44},row]}));
   const result=await provider.searchCandidates(context);
   assert.equal(result.calls,1);
   assert.deepEqual(result.candidates.map(c=>c.url),[row.website]);
@@ -47,7 +50,7 @@ test('maps checks name, category and distance before returning discovery links',
 
 test('web results accept native link fields, deduplicate and never grant model rights',async t=>{
   const row={link:context.identityLinks[0],title:'River Museum',description:'Hanoi',usagePolicyId:'web-search-reviewed'};
-  const {provider}=fixture(t,()=>Response.json({results:[null,row,row,{...row,link:'https://127.0.0.1/'}]}));
+  const {provider}=fixture(t,()=>tregResponse({results:[null,row,row,{...row,link:'https://127.0.0.1/'}]}));
   const r=await provider.searchCandidates(context,{querySuffix:'collections'});
   assert.equal(r.calls,1);
   assert.equal(r.candidates.length,1);
@@ -67,25 +70,35 @@ for(const status of [401,402,403,429])test('Treg HTTP '+status+' stops all fallb
 test('missing key, unexpected charge, cancellation and exhausted daily quota fail closed',async t=>{
   const missing=fixture(t,()=>assert.fail(),{...env,TREG_TOKEN:''});
   assert.equal(missing.provider.enabled,false);
-  const charged=fixture(t,()=>Response.json({places:[]},{headers:{'X-Treg-Cost-Micro':'1'}}));
+  const charged=fixture(t,()=>tregResponse({places:[]},{headers:{'X-Treg-Cost-Micro':'1'}}));
   assert.equal((await charged.provider.searchCandidates(context)).calls,1);
-  const {provider,make,requests}=fixture(t,()=>Response.json({places:[],results:[]}));
+  const {provider,make,requests}=fixture(t,()=>tregResponse({places:[],results:[]}));
   await assert.rejects(provider.searchCandidates(context,{signal:AbortSignal.abort()}),{name:'AbortError'});
   for(let i=0;i<30;i++)await provider.searchCandidates(context,{maxProviderCalls:1});
   assert.equal(requests.length,30);
   const next=await make().searchCandidates(context,{maxProviderCalls:1});
   assert.equal(next.outcomes[0].reason,'budget_exhausted');
   assert.equal(requests[30].url,'https://treg.to/call/treg.web.search:free');
-  const limited=fixture(t,()=>Response.json({places:[],results:[]}),{...env,WEB_SEARCH_MAX_CALLS_PER_DAY:'2'});
+  const limited=fixture(t,()=>tregResponse({places:[],results:[]}),{...env,WEB_SEARCH_MAX_CALLS_PER_DAY:'2'});
   assert.equal((await limited.provider.searchCandidates(context)).calls,2);
   assert.equal((await limited.make().searchCandidates(context)).calls,0);
 });
 
 test('tour research shares twelve attempts across free engines and themes',async t=>{
-  const {provider,requests}=fixture(t,()=>Response.json({places:[],results:[]}));
+  const {provider,requests}=fixture(t,()=>tregResponse({places:[],results:[]}));
   const research=createTourResearch({search:provider,collect:async()=>({documents:[],statuses:[]})});
   const result=await research({id:'museum',names:{original:'River Museum'},coordinates:context.coordinates,refs:[]});
   assert.equal(result.stats.searchCalls,12);
   assert.equal(requests.length,12);
   assert.equal(requests.filter(r=>r.url.endsWith('maps:free')).length,1);
+});
+
+test('uses only normalized output from Treg even when raw contains competing results',async t=>{
+  const row={url:context.identityLinks[0],title:'River Museum',snippet:'Hanoi'};
+  const {provider}=fixture(t,()=>Response.json({
+    output:{results:[row],count:1},raw:{results:[{...row,snippet:'raw'}]},_treg:{}
+  }));
+  const r=await provider.searchCandidates(context,{querySuffix:'collections'});
+  assert.equal(r.calls,1);
+  assert.equal(r.candidates[0]?.snippet,'Hanoi');
 });
