@@ -1,5 +1,5 @@
 import {narrationStyle} from './narration-style.mjs';
-import {aiProvider} from './ai-provider.mjs';
+import {aiProvider,generationOptions} from './ai-provider.mjs';
 import {observe} from './request-context.mjs';
 import {stripSourceCitations} from '../dist/speech-text.mjs';
 import {reviewGroundingOutcome} from './sources/facts.mjs';
@@ -141,7 +141,7 @@ export function createGuide({env=process.env,fetchFn=fetch,now=Date.now,collectS
    const response=await fetchFn(config.endpoint,{
     method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,deadline]):deadline,
     headers:config.headers,
-    body:JSON.stringify({model:models[input.action],messages:prompt,stream:false,temperature:0.3,max_tokens:input.action==='story'?4000:input.action==='translatePlaces'?2500:900,response_format:{type:'json_schema',json_schema:{name:'waystory_'+input.action,schema:schemas[input.action]}}})
+    body:JSON.stringify({model:models[input.action],messages:prompt,stream:false,...generationOptions(config.endpoint,input.action==='story'?4000:input.action==='translatePlaces'?2500:900,0.3),response_format:{type:'json_schema',json_schema:{name:'waystory_'+input.action,schema:schemas[input.action]}}})
    });
    providerStatus=response.status;
    if(response.status===402)throw new GuideError(503,'Недостаточно средств у провайдера ИИ.');

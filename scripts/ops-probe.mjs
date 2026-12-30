@@ -128,10 +128,10 @@ if(mode==='diagnose'){
   if(!depths.includes(1)||story.language!=='ru'||!/[А-Яа-я]/.test(story.blocks.map(b=>b.text).join(' ')))process.exitCode=1;
  }catch(error){report({probe:mode,status:error.status||null,error:clean(error.message)});process.exitCode=1}finally{store.close()}
 }else if(mode==='ai-test'){
- const {aiProvider}=await import(new URL('./server/ai-provider.mjs','file://'+process.cwd()+'/'));
+ const {aiProvider,generationOptions}=await import(new URL('./server/ai-provider.mjs','file://'+process.cwd()+'/'));
  const config=aiProvider(env);
  if(!config.enabled){report({probe:'ai',error:'not_configured'});process.exitCode=1}else{
-  await probe('ai',config.endpoint,{method:'POST',headers:config.headers,body:JSON.stringify({model:config.models.question,messages:[{role:'user',content:'Reply with OK.'}],max_tokens:32,stream:false})});
+  await probe('ai',config.endpoint,{method:'POST',headers:config.headers,body:JSON.stringify({model:config.models.question,messages:[{role:'user',content:'Reply with OK.'}],...generationOptions(config.endpoint,32,0),stream:false})});
   const {createGuide}=await import(new URL('./server/guide.mjs','file://'+process.cwd()+'/'));
   const start=Date.now();
   const fixedSource={id:'ops-aunesis',provider:'wikipedia',url:'https://en.wikipedia.org/wiki/Aunesis',title:'Aunesis',language:'en',kind:'history',scope:'place',placeIds:['wiki:en:1'],retrievedAt:null,publishedAt:null,updatedAt:null,revision:'fixed-diagnostic',text:'Aunesis was a coastal town of ancient Pamphylia or of Cilicia, inhabited during Roman times. It was the port of Hamaxia. Its site is located below Hamaxia, in Turkey.',license:{id:'CC-BY-SA-4.0',url:'https://creativecommons.org/licenses/by-sa/4.0/',policyId:'wikimedia-cc-by-sa',attribution:'English Wikipedia contributors, fixed diagnostic excerpt'}};

@@ -1,5 +1,5 @@
 import {tourStage} from './telemetry.mjs';
-import {aiProvider} from '../ai-provider.mjs';
+import {aiProvider,generationOptions} from '../ai-provider.mjs';
 import {reviewChapter} from '../sources/facts.mjs';
 import {sourcePolicy} from '../sources/policies.mjs';
 import {buildEvidenceSpans} from '../sources/spans.mjs';
@@ -26,7 +26,7 @@ export function createTourModel({env=process.env,fetchFn=fetch}={}){
    if(!config.enabled)throw tourError('provider_error',503);
    signal?.throwIfAborted();
    const detail=(reason,result,status)=>observe('tour_model_detail',{schema:schema?.name,reason,status,finishReason:result?.choices?.[0]?.finish_reason,tokenCounts:{prompt:result?.usage?.prompt_tokens,completion:result?.usage?.completion_tokens,total:result?.usage?.total_tokens}});
-   let response;try{response=await fetchFn(config.endpoint,{method:'POST',redirect:'error',headers:config.headers,signal,body:JSON.stringify({model:config.models.story,temperature:0.3,stream:false,max_tokens:maxTokens,messages,response_format:{type:'json_schema',json_schema:{...schema,strict:true}}})})}catch(error){detail('provider_error');throw upstreamError(error)}
+   let response;try{response=await fetchFn(config.endpoint,{method:'POST',redirect:'error',headers:config.headers,signal,body:JSON.stringify({model:config.models.story,stream:false,...generationOptions(config.endpoint,maxTokens,0.3),messages,response_format:{type:'json_schema',json_schema:{...schema,strict:true}}})})}catch(error){detail('provider_error');throw upstreamError(error)}
    if(!response.ok){detail('provider_error',null,response.status);throw upstreamError({status:response.status});}
    let result;try{result=await response.json()}catch(error){detail('invalid_json');throw upstreamError(error)}
    observe('usage',{operation:'story',usage:result?.usage});
