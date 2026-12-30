@@ -126,6 +126,18 @@ GitHub Actions runs on pull requests to `main`, pushes to `main`, and manual dis
 
 See [main branch protection](docs/BRANCH-PROTECTION.md) for the proposed policy and the administrator command needed to apply it. The JSON file itself does not protect the branch.
 
+## Direct OpenAI
+
+Set `AI_PROVIDER=openai` and supply `OPENAI_API_KEY` on the server for stories,
+questions, translations, photos, tours and evidence checks. The default model
+is `gpt-5.4-mini`. An `OPENAI_MODEL` override must support Chat Completions,
+image input, structured outputs and reasoning effort `none`. Requests go to
+`https://api.openai.com/v1/chat/completions`. Speech uses its own `TTS_PROVIDER`.
+Metrics identify direct calls as `openai_ai`.
+
+The legacy VM deployment sets both providers to RouterAI when the RouterAI
+secret is present. It does not install the OpenAI key.
+
 ## Deployment on your VM
 
 For `ws.nayg.ru` behind the existing dogovorovoi Nginx, follow
