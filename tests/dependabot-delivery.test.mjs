@@ -38,6 +38,10 @@ test('base branch must be current and an ancestor, not just a clean merge',()=>{
 });
 test('CI must be authentic exact current PR run with every required job completed',()=>{
   assert.equal(exactCi(run,jobs,pr,repo,5),true);
+  const runtime={...jobs[0],name:'Tests (Dockerfile Node)'};
+  assert.equal(exactCi(run,[runtime,...jobs.slice(2)],pr,repo,5),true);
+  assert.equal(exactCi(run,[runtime,...jobs.slice(1)],pr,repo,5),false);
+  assert.equal(exactCi(run,[{...runtime,conclusion:'failure'},...jobs.slice(2)],pr,repo,5),false);
   for(const patch of [{head_sha:newer},{workflow_id:6},{event:'push'},{conclusion:'failure'},{pull_requests:[]},{pull_requests:[run.pull_requests[0],run.pull_requests[0]]},{pull_requests:[{...run.pull_requests[0],base:{...run.pull_requests[0].base,sha:newer}}]},{head_repository:{id:99}}]) assert.equal(exactCi({...run,...patch},jobs,pr,repo,5),false);
   assert.equal(exactCi(run,jobs.slice(1),pr,repo,5),false);
   assert.equal(exactCi(run,[...jobs,{...jobs[0],conclusion:'failure'}],pr,repo,5),false);
