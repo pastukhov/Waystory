@@ -83,3 +83,27 @@ test('retry receives the rejected draft and bounded review feedback',async()=>{
  await g.run({action:'story',placeId:'wd:Q1'});assert.equal(generations,2);assert.equal(reviews,2);
 });
 test('Russian stories and answers request ё while keeping original text intact',async()=>{for(const language of ['ru','en'])for(const action of ['story','question']){const guide=createGuide({env,collectSources:async()=>bundle,fetchFn:async(_,o)=>{assert.equal(JSON.parse(o.body).messages[0].content.includes('write ё'),language==='ru');return response(action==='story'?output:{text:'Музей еще открыт.',sourceIds:['s']})}});const result=await guide.run({action,language,placeId:'wd:Q1',...(action==='question'?{question:'Открыт?'}:{})});if(action==='question')assert.equal(result.text,'Музей еще открыт.')}});
+
+test('story direction stays separate from direct answers and only matching heard blocks provide context',async()=>{
+ let time=1000;
+ const requests=[];
+ const guide=createGuide({env,now:()=>time,collectSources:async()=>bundle,fetchFn:async(_,options)=>{
+  const {messages}=JSON.parse(options.body);requests.push(messages);
+  return response(requests.length===1?{...output,blocks:[...output.blocks,{depth:1,title:'Дата',text:'Год строительства — 1226.',sourceIds:['s']}]}:{text:'О ком речь?',sourceIds:['s']});
+ }});
+ const story=await guide.run({action:'story',placeId:place.id,language:'ru'});
+ const ask=language=>guide.run({action:'question',placeId:place.id,language,question:'Почему он так сделал?',heardBlockIds:[story.blocks[0].id,'forged']});
+ await ask('ru');
+ await ask('en');
+ time+=86400001;
+ await ask('ru');
+ const [first,...questions]=requests;
+ assert.deepEqual(questions.map(([,user])=>JSON.parse(user.content).heard),[[output.blocks[0].text],[],[]]);
+ assert.match(first[0].content,/depth 0.*depth 1.*depth 2.*new angle/i);
+ assert.doesNotMatch(first[0].content,/answer directly/i);
+ for(const [system] of questions){
+  assert.match(system.content,/answer directly/i);
+  assert.match(system.content,/ask for clarification/i);
+  assert.doesNotMatch(system.content,/new angle/i);
+ }
+});
