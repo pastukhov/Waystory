@@ -200,3 +200,25 @@ test('plan failure fits reserved capacity for both error copies without evicting
  assert.equal(limited.get('B',ready.id).chapters[0]._failureReserve,undefined);
 });
 test('progress persists optional chunking version and accepts legacy clients',t=>{const {store,db}=setup(t),a=store.create('A',input()),progress={chapterId:'overview',chunkIndex:1,offsetSeconds:8,completedChapterIds:[],chunkingVersion:2};assert.deepEqual(store.saveProgress('A',a.id,progress),progress);assert.deepEqual(createTourStore({db,now:()=>1000}).get('A',a.id).progress,progress);for(const version of [null,0,-1,1.5,'2'])assert.throws(()=>store.saveProgress('A',a.id,{...progress,chunkingVersion:version}),{status:400})});
+
+test('latest tour diagnostic counts only live chapters and hides all identifiers and content',t=>{
+ const {store,tick}=setup(t);
+ store.create('A',input());
+ tick(1);
+ const tour=store.create('A',input({expiresAt:1100,chapters:[chapter(),chapter('secret'),chapter('history')]}));
+ store.failJob(store.claimJob('A',tour.id,'overview'),{code:'verification_failed'});
+ store.completeJob(store.claimJob('A',tour.id,'secret'),{status:'ready',text:'PRIVATE'});
+ assert.deepEqual(store.latestChapterCounts(),{verification_failed:1,ready:1,planned:1});
+ tick(101);
+ assert.deepEqual(store.latestChapterCounts(),{planned:1});
+});
+
+test('volatile placeholders do not hide generation or persisted job failures',t=>{
+ registerSourcePolicy('tour-diagnostic-volatile',{allowModelInput:true,allowTextCache:false,ttlMs:604800000});
+ const {store}=setup(t);
+ const tour=store.create('A',input({snapshot:{documents:[doc('tour-diagnostic-volatile')]}}));
+ const job=store.claimJob('A',tour.id,'overview');
+ assert.deepEqual(store.latestChapterCounts(),{generating:1});
+ store.failJob(job,{code:'verification_failed'});
+ assert.deepEqual(store.latestChapterCounts(),{verification_failed:1});
+});

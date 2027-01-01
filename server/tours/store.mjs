@@ -212,6 +212,17 @@ export function createTourStore({db,now=Date.now,maxTours=LIMITS.maxTours,maxSto
    return transaction(()=>{db.prepare('INSERT INTO tour_progress VALUES(?,?,?,?) ON CONFLICT(tour_id,owner_id) DO UPDATE SET data=excluded.data,updated=excluded.updated').run(tourId,ownerId,JSON.stringify(value),now());db.prepare('UPDATE tours SET updated=? WHERE id=?').run(now(),tourId);capacity(tourId);return copy(value);});
   },
   cleanup:()=>transaction(()=>{cleanupRows();capacity();}),
+  latestChapterCounts(){
+   const latest=db.prepare('SELECT id FROM tours WHERE expires>? ORDER BY created DESC,rowid DESC LIMIT 1').get(now());
+   const counts={};
+   if(!latest)return counts;
+   for(const row of db.prepare("SELECT topic_id,data FROM tour_chapters WHERE tour_id=? AND topic_id!='plan'").all(latest.id)){
+    const c=volatile.get(latest.id)?.chapters?.[row.topic_id]??JSON.parse(row.data);
+    const result=c.status==='failed'?publicJobError(c.error).code:c.volatile&&c.status==='planned'?'volatile':['planned','generating','ready','insufficient'].includes(c.status)?c.status:'unknown';
+    counts[result]=(counts[result]||0)+1;
+   }
+   return counts;
+  },
   stats:()=>({tours:db.prepare('SELECT COUNT(*) n FROM tours').get().n,bytes:storageBytes()})
  };
 }
