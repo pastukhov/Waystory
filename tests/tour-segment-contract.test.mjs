@@ -45,3 +45,36 @@ test('whole-text grounding rejects a contradiction inside an otherwise valid pro
  const result=await generateChapter({place,language:'ru',topic,spans},{complete:model.complete,review:model.review});
  assert.equal(result.status,'failed');assert.equal(result.error.code,'verification_failed');assert.equal(generations,2);assert.equal(reviews,2);assert.equal(result.text,null);
 });
+
+const overview={...topic,id:'overview'};
+const disputed={language:'ru',segments:[wire.segments[0],{text:'Музей открылся в 1998 году.',evidenceIds:['e2']}]};
+const unsupported={outcome:'rejected',issues:[{claimIndex:1,reason:'unsupported_claim'}]};
+test('overview drops only specifically unsupported segments after repair and rechecks the full remainder',async()=>{
+ const requests=[],model=createTourModel({env:{AI_PROVIDER:'routerai',ROUTERAI_API_KEY:'fixture'},fetchFn:async(_url,options)=>{
+  const body=JSON.parse(options.body);requests.push(body);
+  const output=body.response_format.json_schema.name==='tour_chapter'?disputed:
+   requests.length===5?{supported:true,issues:[]}:{supported:false,issues:unsupported.issues};
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(output)}}]});
+ }});
+ const c=await generateChapter({place,language:'ru',topic:overview,spans},model);
+ assert.equal(requests.length,5);assert.equal(c.status,'ready');
+ const last=JSON.parse(requests[4].messages[1].content);
+ assert.deepEqual(last.spans,spans);assert.equal(last.chapter.text,wire.segments[0].text);
+ assert.equal(c.text,last.chapter.text);assert.deepEqual(c.claims,last.chapter.claims);
+ assert.deepEqual(c.evidenceIds,[spans[0].id]);assert.deepEqual(c.coveredFactKeys,c.claims.map(coveredFactKey));
+ assert.doesNotMatch(JSON.stringify(c),/1998/);
+});
+test('no shortened audio for an ambiguous issue, failed recheck, exhausted budget or thematic chapter',async()=>{
+ for(const [target,issues,budget,expected] of [
+  [overview,unsupported.issues,true,3],[overview,unsupported.issues,false,2],
+  [overview,[{claimIndex:null,reason:'unsupported_claim'}],true,2],
+  [overview,[...unsupported.issues,{claimIndex:0,reason:'contradiction'}],true,2],
+  [topic,unsupported.issues,true,2]
+ ]){
+  let reviews=0;
+  const c=await generateChapter({place,language:'ru',topic:target,spans},{
+   complete:async()=>disputed,canReview:()=>budget,review:async()=>{reviews++;return {outcome:'rejected',issues}}
+  });
+  assert.equal(reviews,expected);assert.equal(c.status,'failed');assert.equal(c.text,null);assert.deepEqual(c.claims,[]);
+ }
+});
