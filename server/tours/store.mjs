@@ -218,7 +218,7 @@ export function createTourStore({db,now=Date.now,maxTours=LIMITS.maxTours,maxSto
    if(!latest)return counts;
    for(const row of db.prepare("SELECT topic_id,data FROM tour_chapters WHERE tour_id=? AND topic_id!='plan'").all(latest.id)){
     const c=volatile.get(latest.id)?.chapters?.[row.topic_id]??JSON.parse(row.data);
-    const result=c.volatile?'volatile':c.status==='failed'?publicJobError(c.error).code:['planned','generating','ready','insufficient'].includes(c.status)?c.status:'unknown';
+    const result=c.status==='failed'?publicJobError(c.error).code:c.volatile&&c.status==='planned'?'volatile':['planned','generating','ready','insufficient'].includes(c.status)?c.status:'unknown';
     counts[result]=(counts[result]||0)+1;
    }
    return counts;

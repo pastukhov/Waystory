@@ -212,3 +212,13 @@ test('latest tour diagnostic counts only live chapters and hides all identifiers
  tick(101);
  assert.deepEqual(store.latestChapterCounts(),{planned:1});
 });
+
+test('volatile placeholders do not hide generation or persisted job failures',t=>{
+ registerSourcePolicy('tour-diagnostic-volatile',{allowModelInput:true,allowTextCache:false,ttlMs:604800000});
+ const {store}=setup(t);
+ const tour=store.create('A',input({snapshot:{documents:[doc('tour-diagnostic-volatile')]}}));
+ const job=store.claimJob('A',tour.id,'overview');
+ assert.deepEqual(store.latestChapterCounts(),{generating:1});
+ store.failJob(job,{code:'verification_failed'});
+ assert.deepEqual(store.latestChapterCounts(),{verification_failed:1});
+});
