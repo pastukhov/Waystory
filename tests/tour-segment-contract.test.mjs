@@ -20,7 +20,7 @@ test('ordered producer segments compose exact prose and canonical claims through
  assert.deepEqual(result.evidenceIds,spans.map(s=>s.id));assert.deepEqual(result.coveredFactKeys,result.claims.map(coveredFactKey));
  assert.equal(chapterOutputReason({language:'ru',text:result.text,evidenceIds:result.evidenceIds,claims:result.claims},'ru',spans,topic),null);
  const reviewed=JSON.parse(requests[1].messages[1].content);
- assert.equal(reviewed.chapter.text,result.text);assert.deepEqual(reviewed.chapter.claims,result.claims);assert.deepEqual(reviewed.spans,spans);
+ assert.equal(reviewed.chapter.text,result.text);assert.deepEqual(reviewed.chapter.claims,result.claims);assert.deepEqual(reviewed.spans,spans);assert.deepEqual(reviewed.claimSpanIndexes,[[0],[1,0]]);
  assert.match(requests[1].messages[0].content,/entire chapter/);
 });
 test('malformed segments and aggregate bounds fail closed without reviewing partial prose',async()=>{

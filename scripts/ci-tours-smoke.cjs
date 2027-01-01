@@ -24,6 +24,18 @@ const {chromium}=require('playwright');
   await page.route('**/api/speech',r=>{if(r.request().postDataJSON().text===expireText)expired=true;return r.fulfill({status:expired?401:200,body:expired?'{}':Buffer.from('audio'),contentType:expired?'application/json':'audio/wav'})});
   const end=async()=>{await page.waitForFunction(()=>window.fixtureAudio.some(a=>a.onended));await page.evaluate(()=>{const a=window.fixtureAudio.find(a=>a.onended);a.onended()})};
   await page.goto('http://127.0.0.1:'+app.address().port);await page.locator('#search-input').fill('Kuskovo');await page.locator('#search-form').evaluate(el=>el.requestSubmit());await page.locator('.card-listen').first().click();
+  const recap=await page.evaluate(async()=>{
+   const {renderTour}=await import('/tours-view.mjs');
+   const container=document.createElement('div'),topics=[{id:'one',title:'One'},{id:'two',title:'Two'}];
+   const failed={id:'overview',topicId:'overview',status:'failed',error:{code:'verification_failed',retryable:true}};
+   const chapters=[failed,...topics.map(t=>({id:t.id,topicId:t.id,status:'ready',text:t.title,claims:[{text:t.title}]}))];
+   let requested;
+   renderTour(container,{id:'recap',status:'ready',topics,chapters},{onRetry:id=>{requested=id}});
+   const button=container.querySelector('[data-tour-retry="overview"]');button.click();
+   return {requested,label:button.getAttribute('aria-label'),hint:button.querySelector('small').textContent};
+  });
+  assert.equal(recap.requested,'overview');assert.equal(recap.label,recap.hint);
+  assert.equal(recap.hint,language==='ru'?'Собрать обзор по готовым главам':'Build an overview from ready chapters');
   const panel=page.locator('#tour-panel');
   await panel.locator('[data-tour-replan]').waitFor();
   assert.match(await panel.innerText(),language==='ru'?/не хватило подтверждённых материалов/:/not enough verified material/);
