@@ -74,3 +74,40 @@ test('primary retries eligible next chapter after a terminal failed selection',a
  const tour=fixture();tour.chapters[1]={...chapter('history','failed'),error:{retryable:false}};tour.chapters[2]={...chapter('park','failed'),error:{retryable:true}};const retried=[];const {p}=setup({client:{retryChapter:async(id,topic)=>{retried.push(topic);return chapter(topic)}}});p.open(tour);await p.play('history');assert.equal(p.getState().action,'retry');await p.primary();assert.equal(retried[0],'park');p.dispose();
 });
 test('old server progress resets within the chapter but retains completed chapters',async()=>{for(const version of [undefined,1,99]){const tour=fixture();tour.progress={chapterId:'c-history',chunkIndex:0,offsetSeconds:8,completedChapterIds:['c-overview'],...(version===undefined?{}:{chunkingVersion:version})};const {p,calls,saved}=setup();p.open(tour);await p.resume();assert.equal(calls.at(-1)[1][0].id,'c-history');assert.equal(calls.at(-1)[2].offsetSeconds,0);assert.deepEqual(p.getState().completedChapterIds,['c-overview']);p.pause();await tick();assert.equal(saved.at(-1).chunkingVersion,2);p.dispose()}});
+
+test('continuous playback skips rejected narration without crediting it as heard',async()=>{
+ const tour=fixture();tour.chapters[0]=chapter('overview','generating');tour.chapters[1]=chapter('history','planned');
+ const updated=structuredClone(tour);
+ updated.chapters[0]={...chapter('overview','failed'),error:{code:'verification_failed',retryable:false}};
+ const {p,calls}=setup({client:{waitFor:async()=>updated,prepareChapter:async(_,topic)=>chapter(topic)}});
+ p.open(tour);await p.primary();
+ assert.deepEqual(calls.map(c=>c[1][0].id),['c-history']);
+ assert.deepEqual(p.getState().completedChapterIds,[]);p.dispose();
+});
+test('manual selection waits for a busy overview and then starts the chosen topic',async()=>{
+ const tour=fixture();tour.chapters[0]=chapter('overview','generating');tour.chapters[1]=chapter('history','planned');
+ let count=0;
+ const {p,calls}=setup({client:{
+  prepareChapter:async(_,topic)=>{if(++count===1)throw Object.assign(new Error('busy'),{status:429,code:'busy'});return chapter(topic)},
+  waitFor:async(_,done)=>{assert.equal(done(tour),false);const updated=structuredClone(tour);updated.chapters[0]=chapter('overview','failed');assert.equal(done(updated),true);return updated}
+ }});
+ p.open(tour);await p.play('history');assert.equal(count,2);assert.equal(calls[0][1][0].id,'c-history');p.dispose();
+});
+test('manual rejection and continuous quota or retryable failures never trigger another chapter',async()=>{
+ for(const [manual,code,retryable] of [[true,'verification_failed',false],[false,'budget_exhausted',false],[false,'provider_error',true]]){
+  const tour=fixture();tour.chapters[0]=chapter('overview','planned');
+  const {p,calls}=setup({client:{prepareChapter:async()=>({...chapter('overview','failed'),error:{code,retryable}})}});
+  p.open(tour);if(manual)await p.play('overview');else await p.primary();
+  assert.deepEqual(calls,[]);assert.equal(p.getState().selected.topicId,'overview');p.dispose();
+ }
+});
+test('stopping while waiting for the job slot prevents another request',async()=>{
+ const tour=fixture();tour.chapters[0]=chapter('overview','generating');tour.chapters[1]=chapter('history','planned');
+ let finish,count=0;
+ const {p,calls}=setup({client:{
+  prepareChapter:async()=>{count++;throw Object.assign(new Error('busy'),{status:429,code:'busy'})},
+  waitFor:()=>new Promise(resolve=>{finish=resolve})
+ }});
+ p.open(tour);const pending=p.play('history');await tick();p.stop();finish(tour);await pending;
+ assert.equal(count,1);assert.deepEqual(calls,[]);p.dispose();
+});
