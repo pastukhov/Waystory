@@ -78,7 +78,7 @@ test('old server progress resets within the chapter but retains completed chapte
 test('continuous playback skips rejected narration without crediting it as heard',async()=>{
  const tour=fixture();tour.chapters[0]=chapter('overview','generating');tour.chapters[1]=chapter('history','planned');
  const updated=structuredClone(tour);
- updated.chapters[0]={...chapter('overview','failed'),error:{code:'verification_failed',retryable:false}};
+ updated.chapters[0]={...chapter('overview','failed'),error:{code:'verification_failed',retryable:true}};
  const {p,calls}=setup({client:{waitFor:async()=>updated,prepareChapter:async(_,topic)=>chapter(topic)}});
  p.open(tour);await p.primary();
  assert.deepEqual(calls.map(c=>c[1][0].id),['c-history']);
