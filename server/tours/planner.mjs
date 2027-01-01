@@ -4,8 +4,9 @@ import {createHash} from 'node:crypto';
 import {TOUR_LIMITS as LIMITS} from './config.mjs';
 import {tourError} from './store.mjs';
 
+export const topicAngles=['detail','people','history','technical'];
 const string={type:'string'};
-export const planSchema={name:'tour_plan',schema:{type:'object',additionalProperties:false,required:['topics'],properties:{topics:{type:'array',items:{type:'object',additionalProperties:false,required:['title','summary','evidenceIds','status','reason'],properties:{title:string,summary:string,evidenceIds:{type:'array',items:string},status:{type:'string',enum:['available','limited']},reason:{type:['string','null']}}}}}}};
+export const planSchema={name:'tour_plan',schema:{type:'object',additionalProperties:false,required:['topics'],properties:{topics:{type:'array',items:{type:'object',additionalProperties:false,required:['title','summary','angle','evidenceIds','status','reason'],properties:{title:string,summary:string,angle:{type:'string',enum:topicAngles},evidenceIds:{type:'array',items:string},status:{type:'string',enum:['available','limited']},reason:{type:['string','null']}}}}}}};
 export const normalizeFact=text=>text.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu,' ');
 export const factHash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export function selectEvidence(spans,ids,maxChars=LIMITS.maxEvidenceChars){
@@ -40,7 +41,7 @@ export async function planTour({place,language,spans},{complete,signal,onDetails
   if(seen.has(id)){reject('duplicate_topic');continue;}
   if(topics.length===LIMITS.maxTopics){reject('topic_cap');continue;}
   seen.add(id);
-  topics.push({id,title:topic.title.trim(),summary:topic.summary.trim(),evidenceIds,status:topic.status,reason:topic.reason});
+  topics.push({id,...(topicAngles.includes(topic.angle)?{angle:topic.angle}:{}),title:topic.title.trim(),summary:topic.summary.trim(),evidenceIds,status:topic.status,reason:topic.reason});
  }
  try{onDetails({candidates:data.topics.length,admitted:topics.length,available:topics.filter(t=>t.status==='available').length,limited:topics.filter(t=>t.status==='limited').length,rejected:Object.values(rejections).reduce((a,b)=>a+b,0),rejections})}catch{}
  return topics;

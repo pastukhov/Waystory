@@ -3,6 +3,20 @@ import {estimatedSeconds} from './duration.mjs';
 
 // Explicit UI catalog: Russian source keys, English equivalents.
 export const messages={
+"Убрать тему вопроса":"Remove question topic",
+"Сократите вопрос или уберите тему.":"Shorten the question or remove the topic.",
+"Все темы":"All topics",
+"Показать темы":"Show topics",
+"Что рассмотреть":"What to look for",
+"Люди":"People",
+"История места":"Place history",
+"Технические подробности":"Technical details",
+"Только по выбору":"Manual playback only",
+"Глава ответила на ваш вопрос?":"Did this chapter answer your question?",
+"Да, спасибо":"Yes, thanks",
+"Остался вопрос":"Ask a follow-up",
+"Выберите главу ниже":"Choose a chapter below",
+
 "Для экскурсии не хватило подтверждённых материалов.":"There was not enough verified material for this tour.",
 "Нет доступных глав для прослушивания.":"No chapters are available to play.",
 "Повторить поиск материалов":"Search for sources again",

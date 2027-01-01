@@ -17,7 +17,7 @@ import {searchPlaces,nearbyPlaces,loadPlace} from './wiki.mjs';
 
 localizeDocument();
 const $=id=>document.getElementById(id);
-const state={user:null,authEnabled:false,multisource:false,tours:false,webEnrichment:false,tab:'explore',places:[],selected:null,heard:[],depth:1,current:null,ai:false,vision:false,answer:false,photo:null,photoUrl:null};
+const state={questionTopic:'',user:null,authEnabled:false,multisource:false,tours:false,webEnrichment:false,tab:'explore',places:[],selected:null,heard:[],depth:1,current:null,ai:false,vision:false,answer:false,photo:null,photoUrl:null};
 const placeEpoch=createEpoch(),searchEpoch=createEpoch(),answerEpoch=createEpoch(),photoEpoch=createEpoch();
 let discoveryToken=0;
 const libraryMetadata=new Map(),libraryAttempts=new Set();
@@ -115,12 +115,25 @@ const tourPlayer=createTourPlayer({client:toursClient,narrator,onBackup:backupTo
  if(!tourMode)return;drawTour(value);
  if(tourPlayback&&value.tour){$('player-progress').style.width=(100*value.completedChapterIds.length/Math.max(1,value.tour.chapters.length))+'%';$('player-progress-label').textContent=value.completedChapterIds.length+' / '+value.tour.chapters.length}
 }});
+function setQuestionTopic(title=''){
+ state.questionTopic=title;
+ const context=$('question-context');
+ context.hidden=!title;
+ context.textContent=title?title+' ×':'';
+ context.setAttribute('aria-label',t('Убрать тему вопроса')+' '+title);
+}
+$('question-context').onclick=()=>{setQuestionTopic();$('question-input').focus()};
 function drawTour(value=tourPlayer.getState()){
  if(!tourMode){$('tour-panel').hidden=true;return}
  if(tourFailure){$('tour-panel').hidden=false;$('tour-panel').replaceChildren();const note=document.createElement('p');note.textContent=t('Не удалось загрузить экскурсию. Повторите попытку.');$('tour-panel').append(note);return}
  const current=tourLoading?null:value.tour;
  const listen=(topicId,retry=false)=>{takeTourControl();tourPlayer.setContinuous(false);tourPlayer.play(topicId,{retry})};
- renderTour($('tour-panel'),current,{...value,onReplan:retryTour,onPrimary:playTour,onTopic:listen,onRetry:topicId=>listen(topicId,true)});
+ const onAsk=state.ai?topic=>{
+  const input=$('question-input');
+  setQuestionTopic(topic.title);
+  input.focus();input.scrollIntoView({block:'center'});
+ }:null;
+ renderTour($('tour-panel'),current,{...value,onAsk,onReplan:retryTour,onPrimary:playTour,onTopic:listen,onRetry:topicId=>listen(topicId,true)});
 }
 function takeTourControl(){
  answerEpoch.next();answerController?.abort();if(state.answer){narrator.stop();state.answer=false;tourPlayer.setContinuous(answerTourContinuous);}
@@ -162,6 +175,7 @@ function renderStory(){
 }
 function renderText(){const p=state.selected;if(!p)return;state.depth=clampDepth(p.blocks,state.depth);const blocks=(p.blocks||[]).filter(b=>b.depth<=state.depth);$('story-text').replaceChildren(...blocks.map(b=>{const el=document.createElement('section');el.className='story-block';el.dataset.block=b.id;el.classList.toggle('heard',state.heard.includes(b.id));el.classList.toggle('active',state.current?.id===b.id);const title=document.createElement('h3');title.textContent=metadata(stripSourceCitations(b.title));const text=document.createElement('p');text.textContent=stripSourceCitations(b.text);if(!b.title)el.classList.add('source-paragraph');el.append(...(b.title?[title,text]:[text]));return el}));$('duration-label').textContent=durationLabel(p.blocks,state.depth);document.querySelectorAll('[data-depth]').forEach(b=>{const depth=+b.dataset.depth;b.disabled=!availableDepths(p.blocks).includes(depth);b.classList.toggle('selected',depth===state.depth);b.setAttribute('aria-pressed',String(depth===state.depth));if(b.closest('.depth-switch'))b.textContent=t(['Коротко','Обычно','Подробно'][depth])+' · '+durationLabel(p.blocks,depth)});updateProgress()}
 async function selectPlace(place){
+ if(state.questionTopic)setQuestionTopic();
  tourPlayer.clear();tourMode=false;tourPlayback=false;tourLoading=null;tourFailure=false;answerTourContinuous=false;$('tour-panel').hidden=true;
  const token=placeEpoch.next();answerEpoch.next();answerController?.abort();placeController?.abort();placeController=new AbortController();const signal=placeController.signal;narrator.stop();state.selected=null;state.heard=[];state.current=null;state.answer=false;
  await configReady;
@@ -213,14 +227,18 @@ $('player-stop').onclick=()=>{tourPlayer.stop();narrator.stop();state.current=nu
 $('rate').oninput=e=>{narrator.rate=Number(e.target.value);$('rate-value').textContent=narrator.rate.toFixed(2).replace(/0$/,'')+'×'};
 async function aiRequest(payload,signal){try{return await requestGuide({...payload,language:LANGUAGE},{signal})}catch(e){if(e.status===401){state.user=null;state.ai=false;state.vision=false;openDialog('account-dialog');loadAccount()}throw e}}
 function answerControl(){if(tourPlayback)answerTourContinuous=tourPlayer.getState().continuous;tourPlayer.stop();tourPlayback=false;state.answer=true;}
-async function ask(question,prepared){
+async function ask(question,prepared,context=''){
  if(!state.selected)return;answerControl();const current=state.selected;const token=answerEpoch.next();answerController?.abort();answerController=new AbortController();narrator.stop();state.answer=true;$('answer').hidden=false;$('answer').textContent=t('Готовим ответ…');$('continue-story').hidden=false;
  try{const answer=prepared?{text:prepared}:await aiRequest({action:'question',question,...(current.placeId?{placeId:current.placeId}:{place:{source:current.source}}),heardBlockIds:state.heard.slice(0,20)},answerController.signal);const text=answer.text;
  if(!answerEpoch.isCurrent(token)||state.selected?.id!==current.id)return;
- const heading=document.createElement('strong');heading.textContent=question;const p=document.createElement('span');p.textContent=text;const sourcePanel=document.createElement('div');renderSources(sourcePanel,answer.sources,answer.outputLicense);const listen=document.createElement('button');listen.textContent=t('▶ Слушать ответ');listen.onclick=()=>{answerControl();showPlayer();narrator.play([{id:'answer-'+Date.now(),title:t('Ответ на вопрос'),text}])};$('answer').replaceChildren(heading,p,citationLinks(answer.sourceIds,answer.sources),sourcePanel,listen);$('question-input').value='';
+ const heading=document.createElement('strong');heading.textContent=question;const p=document.createElement('span');p.textContent=text;const sourcePanel=document.createElement('div');renderSources(sourcePanel,answer.sources,answer.outputLicense);const listen=document.createElement('button');listen.textContent=t('▶ Слушать ответ');listen.onclick=()=>{answerControl();showPlayer();narrator.play([{id:'answer-'+Date.now(),title:t('Ответ на вопрос'),text}])};$('answer').replaceChildren(heading,p,citationLinks(answer.sourceIds,answer.sources),sourcePanel,listen);$('question-input').value='';if(context===state.questionTopic)setQuestionTopic();
  }catch(e){if(e.name!=='AbortError'&&answerEpoch.isCurrent(token))$('answer').textContent=safeError(e,'Не удалось получить ответ.')}
 }
-$('question-form').onsubmit=e=>{e.preventDefault();const question=$('question-input').value.trim();if(!state.ai){message(t('Свободные вопросы появятся после подключения ИИ.'));return}if(question)ask(question)};
+$('question-form').onsubmit=e=>{e.preventDefault();const question=$('question-input').value.trim();if(!state.ai){message(t('Свободные вопросы появятся после подключения ИИ.'));return}if(!question)return;
+ const full=state.questionTopic?state.questionTopic+' — '+question:question;
+ if(full.length>500){message(t('Сократите вопрос или уберите тему.'));return}
+ ask(full,undefined,state.questionTopic);
+};
 $('continue-story').onclick=()=>{if(tourMode){playTour();return}if(!state.selected||!canListen(state.selected))return;answerEpoch.next();answerController?.abort();state.answer=false;narrator.stop();const queue=buildQueue(state.selected,state.depth,state.heard);if(queue.length){showPlayer();narrator.play(queue)}else message(t('Основной рассказ уже завершён. Выберите «Подробнее» или другое место.'))};
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!SpeechRecognition)$('voice-question').hidden=true;

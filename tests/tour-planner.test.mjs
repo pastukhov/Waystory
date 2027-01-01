@@ -60,3 +60,14 @@ test('planning asks for independent grounded ideas and accepts a lone fact witho
   assert.match(system,/in any order/i);
  }
 });
+
+test('tour angles are bounded, optional for old plans and allocated without padding',async()=>{
+ const data=['detail','people','history','technical','untrusted'].map((angle,i)=>({...topic('T'+i,['e1']),angle}));
+ let request;
+ const plan=await planTour({place:{},language:'ru',spans},{complete:async r=>{request=r;return {topics:[...data,topic('Legacy',['e1'])]}}});
+ assert.deepEqual(plan.map(t=>t.angle),['detail','people','history','technical',undefined,undefined]);
+ const item=request.schema.schema.properties.topics.items;
+ assert.ok(item.required.includes('angle'));
+ assert.deepEqual(item.properties.angle.enum,['detail','people','history','technical']);
+ assert.match(request.messages[0].content,/calculations/i);
+});

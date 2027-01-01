@@ -48,3 +48,9 @@
 #story-source-article:not(.source-disclosure) > summary {display:none}
 
 .tour-play-icon {width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid var(--green);margin:0 2px}
+.tour-filter {width:100%;margin-bottom:10px;padding:10px 12px;font:inherit;font-size:16px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px}
+.tour-chapter-label .tour-category {color:var(--green);font-weight:600}
+.tour-feedback {margin-top:14px;padding:14px;background:#e9eddf;border-radius:12px;overflow-wrap:anywhere;font-size:13px}
+.tour-feedback p {margin:6px 0}
+.tour-feedback .text-button {margin:0 12px 0 0;min-height:44px}
+#question-context {max-width:100%;overflow-wrap:anywhere;white-space:normal;text-align:left;min-height:44px}

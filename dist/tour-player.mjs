@@ -1,5 +1,19 @@
 import {speechTextHash,speechChunkCount,SPEECH_CHUNKING_VERSION} from './speech.mjs';
 
+// Use the overview's actual citations. Ties keep the planner's order.
+// Recovered legacy plans without angles retain their original sequence.
+function orderTopics(tour){
+ if(!tour.topics?.some(t=>t.angle))return tour;
+ const overview=tour.chapters.find(c=>c.topicId==='overview'&&c.status==='ready');
+ const claims=overview?.claims||[];
+ function rank(topic){
+  if(topic.angle==='technical')return claims.length+1;
+  const index=claims.findIndex(c=>c.evidenceIds?.some(id=>topic.evidenceIds?.includes(id)));
+  return index<0?claims.length:index;
+ }
+ return {...tour,topics:[...tour.topics].sort((a,b)=>rank(a)-rank(b))};
+}
+
 // A selection owns all pending work. Audio completion, not preparation, advances it.
 export function createTourPlayer({client,narrator,saveProgress=(id,value)=>client.saveProgress(id,value),onChange=()=>{},onAuthRequired=()=>{},onError=()=>{},onBackup=()=>{},onChapterComplete=()=>{},now=Date.now}={}){
  let tour=null,selected=null,cursor=null,continuous=false,epoch=0,controller=null,preview=null,authPending=false,authNotified=false,playing=false,lastSaved=0,disposed=false;
@@ -7,9 +21,10 @@ export function createTourPlayer({client,narrator,saveProgress=(id,value)=>clien
  function playback(type,extra={}){if(!attempt||!selected||!client.playbackEvent)return;try{Promise.resolve(client.playbackEvent(tour.id,{chapterId:selected.id,attemptId:attempt.id,type,...extra})).catch(()=>{})}catch{}}
  let completed=new Set(),saveQueue=Promise.resolve();
  const prior={onComplete:narrator.onComplete,onProgress:narrator.onProgress,onState:narrator.onState,onAuthRequired:narrator.onAuthRequired,onError:narrator.onError};
+ const sequence=()=>['overview',...(tour?.topics||[]).filter(t=>t.angle!=='technical').map(t=>t.id)];
  function primaryTarget(){
   if(selected&&['planned','generating'].includes(selected.status))return selected.topicId;
-  const topics=['overview',...(tour?.topics||[]).map(t=>t.id)],start=topics.indexOf(selected?.topicId);
+  const topics=sequence(),start=topics.indexOf(selected?.topicId);
   const pending=id=>{const c=chapter(id);return c&&!completed.has(c.id)&&c.status!=='insufficient'&&(c.status!=='failed'||c.error?.retryable)};
   return topics.slice(Math.max(0,start+1)).find(pending)||topics.find(pending);
  }
@@ -21,12 +36,17 @@ export function createTourPlayer({client,narrator,saveProgress=(id,value)=>clien
   if(selected?.status==='ready'&&!completed.has(selected.id))return 'resume';
   if(selected?.status==='failed'&&selected.error?.retryable)return 'retry';
   const target=primaryTarget();if(target)return chapter(target).status==='failed'?'retry':selected?'continue':'start';
-  return tour.chapters.some(c=>c.status==='ready')?'restart':'unavailable';
+  if(sequence().some(id=>chapter(id)?.status==='ready'))return 'restart';
+  const optional=tour.topics.some(t=>{
+   const c=chapter(t.id);
+   return t.angle==='technical'&&c&&c.status!=='insufficient'&&(c.status!=='failed'||c.error?.retryable);
+  });
+  return optional?'choose':'unavailable';
  }
  const snapshot=()=>({tour,selected,continuous,cursor,state:playing?narrator.state:'idle',action:primaryAction(),completedChapterIds:[...completed]});
  const change=()=>{if(!disposed)onChange(snapshot())};
  const chapter=topicId=>tour?.chapters.find(c=>c.topicId===topicId);
- const nextTopic=()=>{const ids=['overview',...tour.topics.map(t=>t.id)],index=ids.indexOf(selected?.topicId);return ids.slice(index+1).find(id=>!completed.has(chapter(id)?.id)&&chapter(id)?.status!=='insufficient')};
+ const nextTopic=()=>{const ids=sequence(),index=ids.indexOf(selected?.topicId);if(index<0)return;return ids.slice(index+1).find(id=>!completed.has(chapter(id)?.id)&&chapter(id)?.status!=='insufficient')};
  function save(){if(!tour||!cursor||disposed)return;const backup={tourId:tour.id,...cursor};onBackup(backup);const value={chapterId:cursor.chapterId,chunkIndex:cursor.chunkIndex,offsetSeconds:cursor.offsetSeconds,completedChapterIds:[...completed],chunkingVersion:cursor.chunkingVersion};lastSaved=now();const id=tour.id,token=epoch;saveQueue=saveQueue.then(()=>saveProgress(id,value)).catch(error=>{if(error.status===401&&token===epoch&&!authNotified){authPending=true;if(!playing||narrator.state==='paused')requireAuth()}})}
  function requireAuth(){if(authNotified)return;authNotified=true;authPending=false;continuous=false;playing=false;controller?.abort();preview=null;onAuthRequired();change()}
  function mergeChapter(value){const index=tour.chapters.findIndex(c=>c.topicId===value.topicId);if(index>=0)tour.chapters[index]=value;else tour.chapters.push(value);return value}
@@ -41,14 +61,14 @@ export function createTourPlayer({client,narrator,saveProgress=(id,value)=>clien
     if(error.status!==429||error.code!=='busy'||!busy(tour))throw error;
     const updated=await client.waitFor(tour.id,t=>!busy(t),{signal});
     if(token!==epoch||signal.aborted)return;
-    tour=updated;value=chapter(topicId);
+    tour=orderTopics(updated);value=chapter(topicId);
     if(value?.status==='planned'||retry&&value?.status==='failed'&&value.error?.retryable)value=await request();
    }
    if(token!==epoch||signal.aborted||!value)return;
-   mergeChapter(value);change();
+   mergeChapter(value);if(topicId==='overview')tour=orderTopics(tour);change();
   }
   if(value?.status==='generating'||value?.status==='planned'){
-   const updated=await client.waitFor(tour.id,t=>!['planned','generating'].includes(t.chapters.find(c=>c.topicId===topicId)?.status),{signal});if(token!==epoch||signal.aborted)return;tour=updated;value=chapter(topicId);change();
+   const updated=await client.waitFor(tour.id,t=>!['planned','generating'].includes(t.chapters.find(c=>c.topicId===topicId)?.status),{signal});if(token!==epoch||signal.aborted)return;tour=orderTopics(updated);value=chapter(topicId);change();
   }return value;
  }
  function prefetch(token){if(!continuous||preview||authPending)return;const id=nextTopic();if(!id)return;const signal=controller.signal;preview={topicId:id,promise:prepare(id,signal,token).then(value=>({value}),error=>({error}))};preview.promise.then(result=>{if(token!==epoch||signal.aborted)return;if(result.error?.status===401)authPending=true;if(result.value?.status==='ready'&&continuous)narrator.prepareNext?.({id:result.value.id,text:result.value.text});change()})}
@@ -75,7 +95,7 @@ export function createTourPlayer({client,narrator,saveProgress=(id,value)=>clien
  narrator.onError=error=>{if(playing){playback('playback_error',{code:['auth_required','provider_timeout','provider_error'].includes(error?.code)?error.code:'audio_error'});save();onError(error)}else prior.onError?.(error)};
  const api={
   open(value,backup){
-   api.stop();tour=structuredClone(value);completed=new Set((value.progress?.completedChapterIds||[]).filter(id=>tour.chapters.some(c=>c.id===id&&c.status==='ready')));
+   api.stop();tour=orderTopics(structuredClone(value));completed=new Set((value.progress?.completedChapterIds||[]).filter(id=>tour.chapters.some(c=>c.id===id&&c.status==='ready')));
    const valid=position=>{const c=tour.chapters.find(c=>c.id===position?.chapterId&&c.status==='ready');return c&&Number.isSafeInteger(position.chunkIndex)&&position.chunkIndex>=0&&Number.isFinite(position.offsetSeconds)&&position.offsetSeconds>=0&&position.offsetSeconds<=3600};
    const local=backup?.tourId===value.id&&valid(backup)&&typeof backup.textHash==='string'&&/^[a-f0-9]{16}$/.test(backup.textHash)?backup:null;
    const position=local|| (valid(value.progress)?value.progress:null);
@@ -95,8 +115,8 @@ export function createTourPlayer({client,narrator,saveProgress=(id,value)=>clien
    const action=primaryAction();
    if(action==='pause')return api.pause();
    if(action==='resume')return api.resume();
-   if(['unavailable','preparing'].includes(action))return;
-   const target=action==='restart'?['overview',...tour.topics.map(t=>t.id)].find(id=>chapter(id)?.status==='ready'):action==='retry'&&selected?.status==='failed'&&selected.error?.retryable?selected.topicId:primaryTarget();
+   if(['unavailable','preparing','choose'].includes(action))return;
+   const target=action==='restart'?sequence().find(id=>chapter(id)?.status==='ready'):action==='retry'&&selected?.status==='failed'&&selected.error?.retryable?selected.topicId:primaryTarget();
    if(action==='restart'){completed.clear();cursor=null;}
    api.setContinuous(true);return play(target,{retry:action==='retry'});
   },
