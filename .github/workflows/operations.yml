@@ -37,7 +37,7 @@ jobs:
             test "$(curl "${opts[@]}" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "https://ws.nayg.ru/api/$path")" = 401
           done
 
-      - name: Summarize latest tour chapter outcomes
+      - name: Summarize latest tour and process-wide review outcomes
         if: github.event_name == 'workflow_dispatch' && inputs.operation == 'diagnose'
         env:
           METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
@@ -50,7 +50,12 @@ jobs:
             awk '/^waystory_latest_tour_chapters\{result="[a-z_]+"\} [0-9]+$/ {
               found=1
               if ($2>0) print "::notice title=Latest tour::" $0
-            } END { if (!found) exit 1 }'
+            }
+            /^waystory_tour_review_failures_total\{reason="[a-z_]+"\} [1-9][0-9]*$/ ||
+            /^waystory_tour_jobs_total\{stage="(review|generate)",outcome="[a-z_]+"\} [1-9][0-9]*$/ {
+              print "::notice title=Tour checks since restart::" $0
+            }
+            END { if (!found) exit 1 }'
 
   provider:
     if: >-
