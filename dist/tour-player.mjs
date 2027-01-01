@@ -32,7 +32,21 @@ export function createTourPlayer({client,narrator,saveProgress=(id,value)=>clien
  function mergeChapter(value){const index=tour.chapters.findIndex(c=>c.topicId===value.topicId);if(index>=0)tour.chapters[index]=value;else tour.chapters.push(value);return value}
  async function prepare(topicId,signal,token,{retry=false}={}){
   let value=chapter(topicId);if(value?.status==='ready'||value?.status==='insufficient'||value?.status==='failed'&&!retry)return value;
-  if(retry||value?.status==='planned'){value=await (retry?client.retryChapter:client.prepareChapter)(tour.id,topicId,{signal});if(token!==epoch||signal.aborted)return;mergeChapter(value);change()}
+  if(retry||value?.status==='planned'){
+   const request=()=> (retry?client.retryChapter:client.prepareChapter)(tour.id,topicId,{signal});
+   try{value=await request()}catch(error){
+    // A background overview or prefetch can occupy the user's only job slot.
+    const busy=t=>t.chapters.some(c=>c.topicId!==topicId&&c.status==='generating');
+    if(token!==epoch||signal.aborted)return;
+    if(error.status!==429||error.code!=='busy'||!busy(tour))throw error;
+    const updated=await client.waitFor(tour.id,t=>!busy(t),{signal});
+    if(token!==epoch||signal.aborted)return;
+    tour=updated;value=chapter(topicId);
+    if(value?.status==='planned'||retry&&value?.status==='failed'&&value.error?.retryable)value=await request();
+   }
+   if(token!==epoch||signal.aborted||!value)return;
+   mergeChapter(value);change();
+  }
   if(value?.status==='generating'||value?.status==='planned'){
    const updated=await client.waitFor(tour.id,t=>!['planned','generating'].includes(t.chapters.find(c=>c.topicId===topicId)?.status),{signal});if(token!==epoch||signal.aborted)return;tour=updated;value=chapter(topicId);change();
   }return value;
@@ -40,7 +54,14 @@ export function createTourPlayer({client,narrator,saveProgress=(id,value)=>clien
  function prefetch(token){if(!continuous||preview||authPending)return;const id=nextTopic();if(!id)return;const signal=controller.signal;preview={topicId:id,promise:prepare(id,signal,token).then(value=>({value}),error=>({error}))};preview.promise.then(result=>{if(token!==epoch||signal.aborted)return;if(result.error?.status===401)authPending=true;if(result.value?.status==='ready'&&continuous)narrator.prepareNext?.({id:result.value.id,text:result.value.text});change()})}
  async function play(topicId,{retry=false,fromCursor=false,advance=false}={}){
   if(!tour||disposed)return;save();epoch++;controller?.abort();controller=new AbortController();preview=null;authPending=false;authNotified=false;const token=epoch,signal=controller.signal;playing=false;if(!advance)narrator.stop();selected=chapter(topicId)||null;preparing=selected?.status!=='ready';change();
-  try{const value=await prepare(topicId,signal,token,{retry});if(token!==epoch||signal.aborted||!value)return;selected=value;preparing=false;change();if(value.status!=='ready')return;
+  try{const value=await prepare(topicId,signal,token,{retry});if(token!==epoch||signal.aborted||!value)return;selected=value;preparing=false;
+   if(value.status!=='ready'){
+    const rejected=value.status==='insufficient'||value.status==='failed'&&!value.error?.retryable&&value.error?.code==='verification_failed';
+    const next=continuous&&rejected&&nextTopic();
+    if(next)return play(next,{advance});
+    change();return;
+   }
+   change();
    const textHash=speechTextHash(value.text),valid=fromCursor&&cursor?.chapterId===value.id&&cursor.textHash===textHash&&cursor.chunkingVersion===SPEECH_CHUNKING_VERSION;
    cursor={chapterId:value.id,chunkIndex:valid?cursor.chunkIndex:0,offsetSeconds:valid?cursor.offsetSeconds:0,textHash,chunkingVersion:SPEECH_CHUNKING_VERSION};
    if(completed.delete(value.id))save();
