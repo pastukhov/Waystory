@@ -22,6 +22,7 @@ export const metricDefinitions={
  tour_jobs_total:['counter','Tour stage completions',['stage','outcome']],
  tour_review_failures_total:['counter','Tour review issue codes',['reason']],
  tour_job_duration_seconds:['histogram','Tour stage wall time',['stage']],
+ latest_tour_chapters:['gauge','Chapter counts in the newest unexpired tour',['result']],
  tour_storage_bytes:['gauge','Logical stored tour payload including volatile snapshots',[]],
  tour_playback_duration_seconds:['histogram','Untrusted client timing; not billing',['type']],
  tour_playback_errors_total:['counter','Untrusted client playback failures',['code']],
@@ -85,7 +86,12 @@ export function createObservability({env=process.env,write=line=>console.log(lin
  }
  function log(event,fields){try{write(JSON.stringify({event:'waystory_'+event,requestId:requestId()||randomUUID(),timestamp:new Date(now()).toISOString(),revision,...fields}))}catch{}}
  function record(event,f={}){
-  if(event==='tour_storage'){update('tour_storage_bytes',{},number(f.bytes),'set')}else if(event==='tour_playback'){
+  if(event==='tour_storage'){
+   update('tour_storage_bytes',{},number(f.bytes),'set');
+   for(const result of ['planned','generating','ready','insufficient','volatile','unknown','auth_required','budget_exhausted','source_unavailable','insufficient_evidence','verification_failed','provider_timeout','provider_error','busy']){
+    update('latest_tour_chapters',{result},number(f.chapters?.[result]),'set');
+   }
+  }else if(event==='tour_playback'){
    if(['first_audio','gap'].includes(f.type))update('tour_playback_duration_seconds',{type:f.type},number(f.durationMs,120000)/1000);
    if(f.type==='playback_error')update('tour_playback_errors_total',{code:pick(f.code,playbackCodes)},1);
   }else if(event==='tour_model_detail'||event==='tour_generation_detail'||event==='tour_plan_detail'){

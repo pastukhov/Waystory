@@ -37,6 +37,21 @@ jobs:
             test "$(curl "${opts[@]}" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "https://ws.nayg.ru/api/$path")" = 401
           done
 
+      - name: Summarize latest tour chapter outcomes
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'diagnose'
+        env:
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$METRICS_TOKEN" =~ ^[A-Za-z0-9_-]{32,512}$ ]]
+          printf 'Authorization: Bearer %s\n' "$METRICS_TOKEN" |
+            curl --resolve ws.nayg.ru:443:127.0.0.1 --max-time 10 -fsS -H @- https://ws.nayg.ru/metrics |
+            awk '/^waystory_latest_tour_chapters\{result="[a-z_]+"\} [0-9]+$/ {
+              found=1
+              if ($2>0) print "::notice title=Latest tour::" $0
+            } END { if (!found) exit 1 }'
+
   provider:
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&

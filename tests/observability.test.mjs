@@ -127,3 +127,12 @@ test('tour metrics have bounded labels and sanitized correlated diagnostic logs'
  o.record('tour_playback',{type:'first_audio',durationMs:200});o.record('tour_storage',{bytes:1234});
  const metrics=o.render();assert.match(metrics,/waystory_tour_jobs_total\{stage="review",outcome="rejected"\} 1/);assert.match(metrics,/waystory_tour_review_failures_total\{reason="wrong_object"\} 1/);assert.match(metrics,/waystory_tour_storage_bytes 1234/);assert.match(metrics,/waystory_tour_playback_duration_seconds_count\{type="first_audio"\} 1/);assert.doesNotMatch(metrics,/attacker|459fdcd9/);assert.doesNotMatch(logs.join(''),/PRIVATE_SECRET/);assert.match(logs.join(''),/459fdcd9/);
 });
+
+test('latest tour gauges reset when the tour changes and accept only fixed reasons',()=>{
+ const obs=createObservability();
+ obs.record('tour_storage',{bytes:1,chapters:{ready:4,verification_failed:3,PRIVATE:1}});
+ assert.match(obs.render(),/waystory_latest_tour_chapters\{result="verification_failed"\} 3/);
+ assert.doesNotMatch(obs.render(),/PRIVATE/);
+ obs.record('tour_storage',{bytes:1,chapters:{}});
+ assert.match(obs.render(),/waystory_latest_tour_chapters\{result="verification_failed"\} 0/);
+});
