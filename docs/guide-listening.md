@@ -22,7 +22,7 @@
 
 А. The mill opened in 1910. In 1980 a library opened in the building.
 
-Б. The town library opened in a former mill in 1980. Seventy years earlier, the building had opened as a mill.
+Б. A library opened in a former mill in 1980. Seventy years earlier, the building had opened as a mill.
 
 Проверка — что изменилось? Не объяснять переход упадком производства.
 
@@ -60,11 +60,11 @@
 
 Дано — на вокзале сохранились механические часы. Стеклянная крыша освещает платформы дневным светом.
 
-А. The station still has its mechanical clock. Above it, daylight reaches the platforms through a glass roof.
+А. The station still has its mechanical clock. Its glass roof brings daylight onto the platforms.
 
 Б. The station still has its mechanical clock. The station’s glass roof brings daylight onto the platforms.
 
-Проверка — прослушать вторую фразу отдельно. В А местоимение зависит от первой главы и незаметно добавляет неподтверждённое расположение крыши относительно часов. В Б обе фразы автономны.
+Проверка — прослушать вторую фразу отдельно. В А местоимение зависит от первой главы. В Б обе фразы автономны.
 
 ## Протокол и результаты
 
