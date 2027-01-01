@@ -111,6 +111,6 @@ export async function main(env=process.env){
  // Emit only the same reconstructed records already written to the artifact.
  for(const entry of entries)console.log(JSON.stringify({event:'waystory_log_export',record:entry}));
  console.log(JSON.stringify(summary));
- if(env.GITHUB_ACTIONS==='true')console.log('::notice title=Tour diagnostics::exported='+summary.exported+' discarded='+summary.discarded+' truncated='+summary.truncated+' | '+tourSummary(entries));
+ if(env.GITHUB_ACTIONS==='true')console.error('::notice title=Tour diagnostics::exported='+summary.exported+' discarded='+summary.discarded+' truncated='+summary.truncated+' | '+tourSummary(entries));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(error=>{console.error(error.message);process.exitCode=1});
