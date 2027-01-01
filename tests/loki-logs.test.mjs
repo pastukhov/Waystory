@@ -55,3 +55,17 @@ test('CLI reads a local Loki-compatible HTTP endpoint and writes only sanitized 
   assert.equal(requested,true);const exported=result.stdout.trim().split('\n').map(JSON.parse).filter(x=>x.event==='waystory_log_export');assert.equal(exported.length,1);assert.equal(exported[0].record.requestId,id);const summary=JSON.parse(await readFile(directory+'/summary.json','utf8')),events=await readFile(directory+'/events.jsonl','utf8');assert.equal(summary.exported,1);assert.equal(JSON.parse(events).requestId,id);assert.doesNotMatch(result.stdout+result.stderr+events,/CLI-SECRET|PRIVATE|label-secret/);
  }finally{await new Promise(resolve=>server.close(resolve));await rm(directory,{recursive:true,force:true});}
 });
+
+test('Actions tour summary correlates review attempts without exposing identifiers or arbitrary text',async()=>{
+ const {tourSummary}=await import('../scripts/loki-logs.mjs');
+ const base={event:'waystory_tour_job',tourId:id,requestId:other,chapterId:'overview',stage:'review',outcome:'rejected',reason:'unsupported_claim',reasons:['unsupported_claim','wrong_object'],text:'PRIVATE'};
+ const entries=[base,{...base,stage:'generate',outcome:'error',reason:'verification_failed',reasons:[]},
+  {...base,chapterId:'a'.repeat(64),stage:'generate',outcome:'success',reason:null,reasons:[]},
+  {...base,event:'waystory_request',route:'/api/speech',status:200}];
+ const summary=tourSummary(entries);
+ assert.match(summary,/overview review:rejected:unsupported_claim,wrong_object generate:error:verification_failed/);
+ assert.match(summary,/topic generate:success/);
+ assert.match(summary,/speech 200=1/);
+ assert.doesNotMatch(summary,/PRIVATE|aaaa|12345678|22222222/);
+ assert.ok(tourSummary(Array(5000).fill(base)).length<=3500);
+});
