@@ -213,3 +213,45 @@ test('reopening a cached verification failure allows explicit regeneration witho
   await assert.rejects(retry(),{status:409});
  }finally{await f.close()}
 });
+
+test('overview retry can recap a verified fact only after checking its own source spans',async()=>{
+ const requests=[];
+ const model=createTourModel({env:{AI_PROVIDER:'routerai',ROUTERAI_API_KEY:'fixture'},fetchFn:async(_,options)=>{
+  const body=JSON.parse(options.body);requests.push(body);
+  const output=body.response_format.json_schema.name==='tour_chapter'?wireAnswer():{supported:true,issues:[]};
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(output)}}]});
+ }});
+ const f=fixture({complete:model.complete,review:model.review});
+ try{
+  const tour=f.store.create('a',{placeId:place.id,language:'ru',status:'ready',snapshot:{documents:docs},sourceFingerprint:'fixture',chapters:[
+   {topicId:'overview',status:'failed',error:{code:'verification_failed',retryable:false}},
+   {topicId:'history',status:'ready',...answer()}
+  ]});
+  await f.service.chapter('a',tour.id,'overview',{retry:true});await f.jobs.drain();
+  const result=f.service.get('a',tour.id);
+  assert.equal(result.chapters[0].status,'ready');
+  assert.deepEqual(result.chapters[1],tour.chapters[1]);
+  assert.deepEqual(requests.map(r=>r.response_format.json_schema.name),['tour_chapter','chapter_grounding']);
+  const [writer,reviewer]=requests.map(r=>r.messages[0].content);
+  assert.match(writer,/briefly recap/i);assert.doesNotMatch(writer,/avoid repeating previous/i);
+  assert.match(reviewer,/brief recap/i);assert.doesNotMatch(reviewer,/reject semantic repetition or paraphrases/i);
+  assert.match(reviewer,/each claim must be substantiated by its own evidenceIds/i);
+  const {chapter,spans:reviewed}=JSON.parse(requests[1].messages[1].content);
+  assert.deepEqual(chapter.previousClaims,answer().claims);
+  assert.deepEqual(chapter.claims,answer().claims);assert.equal(reviewed[0].id,spans[0].id);
+ }finally{await f.close()}
+});
+
+test('overview never treats past verification as evidence or ignores a grounding rejection',async()=>{
+ const input={place,language:'ru',topic:{...topic,id:'overview'},spans,previousChapters:[{status:'ready',claims:answer().claims}]};
+ let reviews=0;
+ const rejected=await generateChapter(input,{complete:async()=>wireAnswer(),review:async()=>{
+  reviews++;return {outcome:'rejected',issues:[{claimIndex:0,reason:'unsupported_claim'}]};
+ }});
+ assert.equal(reviews,2);assert.equal(rejected.error.code,'verification_failed');assert.equal(rejected.text,null);
+ const noEvidence=await generateChapter({...input,spans:[]},{complete:()=>assert.fail(),review:()=>assert.fail()});
+ assert.equal(noEvidence.status,'insufficient');
+ const repeated=wireAnswer();repeated.segments.push({...repeated.segments[0]});
+ const duplicate=await generateChapter({...input,previousChapters:[]},{complete:async()=>repeated,review:()=>assert.fail()});
+ assert.equal(duplicate.status,'insufficient');
+});
