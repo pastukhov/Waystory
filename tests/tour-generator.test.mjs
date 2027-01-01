@@ -255,3 +255,43 @@ test('overview never treats past verification as evidence or ignores a grounding
  const duplicate=await generateChapter({...input,previousChapters:[]},{complete:async()=>repeated,review:()=>assert.fail()});
  assert.equal(duplicate.status,'insufficient');
 });
+
+test('overview repair receives the rejected draft and local citations with the review indices',async()=>{
+ const input={place:{...place,names:{original:'Памятник'}},language:'ru',topic:{...topic,id:'overview'},spans:[{...spans[0],text:'Святой жил в XIX веке.'}]};
+ const draft=wireAnswer('Памятник установлен в XIX веке.');
+ let generations=0,reviews=0,repair;
+ const c=await generateChapter(input,{complete:async request=>{
+  if(++generations===1)return draft;
+  repair=JSON.parse(request.messages[1].content);return wireAnswer('Святой жил в XIX веке.');
+ },review:async value=>{
+  if(++reviews===1)return {outcome:'rejected',issues:[{claimIndex:0,reason:'unsupported_claim'}]};
+  assert.equal(value.text,'Святой жил в XIX веке.');return supported();
+ }});
+ assert.equal(c.status,'ready');assert.equal(reviews,2);
+ assert.deepEqual(repair.issues,[{claimIndex:0,reason:'unsupported_claim'}]);
+ assert.deepEqual(repair.previousSegments,draft.segments);
+ assert.doesNotMatch(JSON.stringify(repair.previousSegments),new RegExp(spans[0].id));
+});
+
+test('overview recovery respects the shared five-call budget including technical review repairs',async()=>{
+ for(const technical of ['none','initial','final']){
+  const draft={language:'ru',segments:[...wireAnswer().segments,{text:'Музей открыт круглосуточно.',evidenceIds:['e1']}]};
+  const rejection={supported:false,issues:[{claimIndex:1,reason:'unsupported_claim'}]};
+  const responses=[draft,...(technical==='initial'?[null]:[]),rejection,draft,rejection];
+  if(technical!=='initial')responses.push(technical==='final'?null:{supported:true,issues:[]});
+  let posts=0,charges=0;
+  const model=createTourModel({env:{AI_PROVIDER:'routerai',ROUTERAI_API_KEY:'fixture'},fetchFn:async()=>{
+   const value=responses[posts++];
+   return Response.json({choices:[{finish_reason:value?'stop':'length',message:{content:JSON.stringify(value)}}]});
+  }});
+  const f=fixture({...model,consume:async()=>{charges++}});
+  try{
+   const tour=f.store.create('a',{placeId:place.id,language:'ru',status:'ready',snapshot:{documents:docs},sourceFingerprint:'fixture',chapters:[{topicId:'overview',status:'planned'}]});
+   await f.service.chapter('a',tour.id,'overview');await f.jobs.drain();
+   const c=f.service.get('a',tour.id).chapters[0];
+   assert.equal(posts,5);assert.equal(charges,5);
+   if(technical==='none')assert.equal(c.text,answer().text);
+   else{assert.equal(c.status,'failed');assert.equal(c.error.retryable,true);assert.equal(c.text,null)}
+  }finally{await f.close()}
+ }
+});
