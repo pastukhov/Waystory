@@ -114,7 +114,7 @@ test('explicit retry can reclaim only retryable failed chapters',t=>{
  store.failJob(store.claimJob('A',a.id,'overview'),{code:'provider_error',retryable:true});
  assert.equal(store.claimJob('A',a.id,'overview'),null);
  assert.ok(store.claimJob('A',a.id,'overview',{retry:true}));
- store.failJob(store.claimJob('A',a.id,'park'),{code:'verification_failed',retryable:false});
+ store.failJob(store.claimJob('A',a.id,'park'),{code:'budget_exhausted',retryable:false});
  assert.equal(store.claimJob('A',a.id,'park',{retry:true}),null);
 });
 

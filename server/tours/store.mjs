@@ -15,6 +15,9 @@ export function publicJobError(error) {
  const safe=tourError(code);
  return {code,message:safe.message,retryable:typeof error?.retryable==='boolean'?error.retryable:safe.retryable,diagnosticId:/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(error?.diagnosticId||'')?error.diagnosticId:safe.diagnosticId};
 }
+// Existing SQLite rows and volatile results can carry the old retryable:false flag.
+// Apply the current policy on read and claim, without rewriting stored tours.
+const canRetryChapter=c=>c.status==='failed'&&(c.error?.code==='verification_failed'||c.error?.retryable===true);
 const timedOut=()=>publicJobError(tourError('provider_timeout'));
 const emptyChapter=topicId=>({id:topicId,topicId,status:'planned',text:null,evidenceIds:[],claims:[],coveredFactKeys:[],estimatedSeconds:0,error:null});
 const documents=snapshot=>Array.isArray(snapshot)?snapshot:snapshot?.documents||[];
@@ -102,7 +105,9 @@ export function createTourStore({db,now=Date.now,maxTours=LIMITS.maxTours,maxSto
   for(const key of ['sources','officialLinks','searchLinks','outputLicense','error'])if(data[key]!==undefined)output[key]=copy(data[key]);
   for(const chapter of db.prepare("SELECT topic_id,data FROM tour_chapters WHERE tour_id=? AND topic_id<>'plan' ORDER BY rowid").all(row.id)) {
    const persisted=JSON.parse(chapter.data);delete persisted._failureReserve;const memory=volatile.get(row.id)?.chapters?.[chapter.topic_id];
-   output.chapters.push(copy(memory?{...memory,volatile:true}:persisted));
+   const value=memory?{...copy(memory),volatile:true}:persisted;
+   if(canRetryChapter(value))value.error.retryable=true;
+   output.chapters.push(value);
   }
   if(data.storage?.textCache===false||data.storage?.outputCache===false)output.volatile=true;
   const progress=db.prepare('SELECT data FROM tour_progress WHERE tour_id=? AND owner_id=?').get(row.id,row.owner_id);if(progress)output.progress=JSON.parse(progress.data);
@@ -178,8 +183,8 @@ export function createTourStore({db,now=Date.now,maxTours=LIMITS.maxTours,maxSto
     if(topicId==='plan'&&!chapter&&JSON.parse(tour.data).status==='planning') {db.prepare('INSERT INTO tour_chapters(tour_id,topic_id,data) VALUES(?,?,?)').run(tourId,'plan',JSON.stringify({status:'planned'}));chapter=db.prepare('SELECT * FROM tour_chapters WHERE tour_id=? AND topic_id=?').get(tourId,topicId);}
     if(!chapter)return null;
     const data=JSON.parse(chapter.data),memory=volatile.get(tourId)?.chapters?.[topicId];
-    if(memory&&memory.status!=='planned'&&!(retry&&memory.status==='failed'&&memory.error?.retryable===true))return null;
-    if(data.status!=='planned'&&!(data.status==='generating'&&chapter.lease_until<=now())&&!(retry&&data.status==='failed'&&data.error?.retryable===true))return null;
+    if(memory&&memory.status!=='planned'&&!(retry&&canRetryChapter(memory)))return null;
+    if(data.status!=='planned'&&!(data.status==='generating'&&chapter.lease_until<=now())&&!(retry&&canRetryChapter(data)))return null;
     if(memory)remember(tourId,{chapters:{...volatile.get(tourId)?.chapters,[topicId]:undefined}});
     if(topicId==='plan'&&JSON.parse(tour.data).status!=='planning')return null;
     const token=randomUUID();data.status='generating';data.error=null;

@@ -187,3 +187,29 @@ test('only explicit retry of the displayed insufficient tour starts one new sear
   assert.equal(searches,1);
  }finally{await f.close()}
 });
+
+test('reopening a cached verification failure allows explicit regeneration without losing neighbours or progress',async()=>{
+ let reviews=0;
+ const f=fixture({review:async()=>++reviews<=2?{outcome:'rejected',issues:[{claimIndex:0,reason:'unsupported_claim'}]}:supported()});
+ try{
+  const input={placeId:place.id,language:'ru'};
+  const old=f.store.create('a',{...input,status:'ready',snapshot:{documents:docs},sourceFingerprint:'fixture',chapters:[
+   {topicId:'overview',status:'failed',error:{code:'verification_failed',retryable:false}},
+   {topicId:'park',status:'ready',text:'Парк украшен прудами.'}
+  ]});
+  const progress=f.store.saveProgress('a',old.id,{chapterId:'park',chunkIndex:0,offsetSeconds:0,completedChapterIds:['park']});
+  const reopened=await f.service.start('a',input);
+  assert.equal(reopened.tourId,old.id);assert.equal(f.calls(),0);
+  assert.equal(reopened.tour.chapters[0].error.retryable,true);
+  await assert.rejects(f.service.chapter('a',old.id,'overview'),{status:409});
+  const retry=()=>f.service.chapter('a',old.id,'overview',{retry:true});
+  await retry();await f.jobs.drain();
+  const rejected=f.service.get('a',old.id).chapters[0];
+  assert.equal(rejected.status,'failed');assert.equal(rejected.error.retryable,true);assert.equal(rejected.text,null);
+  await retry();await f.jobs.drain();
+  const recovered=f.service.get('a',old.id);
+  assert.equal(reviews,3);assert.equal(recovered.chapters[0].status,'ready');
+  assert.deepEqual(recovered.chapters[1],old.chapters[1]);assert.deepEqual(recovered.progress,progress);
+  await assert.rejects(retry(),{status:409});
+ }finally{await f.close()}
+});

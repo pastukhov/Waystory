@@ -56,7 +56,7 @@ export function createTourPlayer({client,narrator,saveProgress=(id,value)=>clien
   if(!tour||disposed)return;save();epoch++;controller?.abort();controller=new AbortController();preview=null;authPending=false;authNotified=false;const token=epoch,signal=controller.signal;playing=false;if(!advance)narrator.stop();selected=chapter(topicId)||null;preparing=selected?.status!=='ready';change();
   try{const value=await prepare(topicId,signal,token,{retry});if(token!==epoch||signal.aborted||!value)return;selected=value;preparing=false;
    if(value.status!=='ready'){
-    const rejected=value.status==='insufficient'||value.status==='failed'&&!value.error?.retryable&&value.error?.code==='verification_failed';
+    const rejected=value.status==='insufficient'||value.status==='failed'&&value.error?.code==='verification_failed';
     const next=continuous&&rejected&&nextTopic();
     if(next)return play(next,{advance});
     change();return;

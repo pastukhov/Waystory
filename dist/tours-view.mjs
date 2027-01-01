@@ -31,7 +31,7 @@ export function renderTour(container,tour,{onReplan,onPrimary,onTopic,onRetry,se
   const choose=button('',()=>{view.requestedTopic=topicId;return retry?onRetry?.(topicId):onTopic?.(topicId)},retry?'tourRetry':'tourTopic',topicId,'tour-chapter-button');
   choose.setAttribute('aria-label',t(retry?'Повторить главу':'Слушать')+': '+title);choose.disabled=['failed','insufficient'].includes(c.status)&&!retry;choose.setAttribute('aria-current',current?'true':'false');
   choose.append(make('span',String(index+1),'tour-number'));
-  const label=make('span',null,'tour-chapter-label');label.append(make('strong',title),make('small',status));const icon=make('span',retry?'↻':current?'●':'','tour-chapter-icon'+(!retry&&!current?' tour-play-icon':''));icon.setAttribute('aria-hidden','true');choose.append(label,icon);item.append(choose);list.append(item);
+  const label=make('span',null,'tour-chapter-label');label.append(make('strong',title),make('small',retry&&c.error.code==='verification_failed'?t('Текст не прошёл проверку. Нажмите, чтобы повторить.'):status));const icon=make('span',retry?'↻':current?'●':'','tour-chapter-icon'+(!retry&&!current?' tour-play-icon':''));icon.setAttribute('aria-hidden','true');choose.append(label,icon);item.append(choose);list.append(item);
  }nodes.push(list);
  const c=selected||tour.chapters.find(c=>c.topicId==='overview');
  if(c?.status==='ready'&&c.text){

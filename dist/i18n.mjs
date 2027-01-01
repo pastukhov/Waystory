@@ -13,6 +13,7 @@ export const messages={
 "Продолжить":"Continue",
 "Слушать заново":"Listen again",
 "Повторить главу":"Retry chapter",
+"Текст не прошёл проверку. Нажмите, чтобы повторить.":"The text failed verification. Tap to try again.",
 "Главы экскурсии":"Tour chapters",
 "Исходная статья":"Source article",
 "Слушать обзор":"Listen to overview",
