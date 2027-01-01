@@ -78,3 +78,32 @@ test('no shortened audio for an ambiguous issue, failed recheck, exhausted budge
   assert.equal(reviews,expected);assert.equal(c.status,'failed');assert.equal(c.text,null);assert.deepEqual(c.claims,[]);
  }
 });
+
+test('a grounded but unanswered title gets one rewrite within the existing budget',async()=>{
+ const calls=[],title='Когда построили дворец?',miss={claimIndex:null,reason:'unanswered_topic'};
+ const outputs=[wire,{supported:false,issues:[miss]},wire,{supported:true,issues:[]}];
+ const model=createTourModel({env:{ROUTERAI_API_KEY:'test'},fetchFn:async(_,opts)=>{
+  calls.push(JSON.parse(opts.body));
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(outputs.shift())}}]});
+ }});
+ const result=await generateChapter({place,language:'ru',topic:{...topic,title,angle:'history'},spans},model);
+ assert.equal(result.status,'ready');
+ assert.equal(calls.length,4);
+ const payloads=calls.map(c=>JSON.parse(c.messages[1].content));
+ assert.equal(payloads[1].chapter.topicTitle,title);
+ assert.doesNotMatch(calls[1].messages[0].content,/дворец/);
+ assert.match(calls[1].messages[0].content,/unanswered_topic/);
+ assert.deepEqual(payloads[2].issues,[miss]);
+ assert.match(calls[0].messages[0].content,/reserve calculations/i);
+ assert.equal(payloads[0].topic.angle,'history');
+});
+
+test('overview receives bounded chapter hints with local references and no internal IDs',async()=>{
+ let request;
+ const result=await generateChapter({place,language:'ru',topic:{...topic,id:'overview'},topics:[{...topic,angle:'technical'}],spans},{
+  complete:async r=>{request=r;return wire},review:async()=>({outcome:'supported',issues:[]})
+ });
+ assert.equal(result.status,'ready');
+ assert.deepEqual(JSON.parse(request.messages[1].content).topic.branches,[{title:topic.title,angle:'technical',evidenceIds:['e1','e2']}]);
+ assert.ok(!JSON.stringify(request).includes(topic.id));
+});

@@ -13,3 +13,8 @@ test('invalid JSON content is diagnosed separately from incomplete output withou
 test('model diagnostic export rejects arbitrary values and unknown properties',()=>{
  const entry=safeTelemetryEntry({event:'waystory_tour_model_detail',requestId:'459fdcd9-e879-4ea2-9a17-65116befea37',schema:'PRIVATE_SCHEMA',reason:'incomplete_response',finishReason:'PRIVATE_FINISH',tokenCounts:{prompt:1,completion:-1,total:'PRIVATE',secret:'PRIVATE'},content:'PRIVATE_CONTENT'});assert.ok(entry);assert.equal(entry.schema,'unknown');assert.equal(entry.finishReason,'unknown');assert.deepEqual(entry.tokenCounts,{prompt:1});assert.doesNotMatch(JSON.stringify(entry),/PRIVATE/);
 });
+test('missing topic answers survive review diagnostics without logging the title',()=>{
+ const entry=safeTelemetryEntry({event:'waystory_tour_job',requestId:'459fdcd9-e879-4ea2-9a17-65116befea37',stage:'review',outcome:'rejected',reason:'unanswered_topic',title:'PRIVATE'});
+ assert.equal(entry.reason,'unanswered_topic');
+ assert.doesNotMatch(JSON.stringify(entry),/PRIVATE/);
+});

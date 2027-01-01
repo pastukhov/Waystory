@@ -1,9 +1,11 @@
 import {t} from './i18n.mjs';
 import {estimatedSeconds} from './duration.mjs';
 const views=new WeakMap();
-export function renderTour(container,tour,{onReplan,onPrimary,onTopic,onRetry,selected,action='start',completedChapterIds=[]}={}){
- const previous=views.get(container),same=previous?.id===tour?.id;
- const view=same?previous:{id:tour?.id,reader:null,chapterId:null,text:null};views.set(container,view);
+const angles={detail:'Что рассмотреть',people:'Люди',history:'История места',technical:'Технические подробности'};
+export function renderTour(container,tour,options={}){
+ const {onReplan,onPrimary,onTopic,onRetry,onAsk,selected,action='start',completedChapterIds=[]}=options;
+ const previous=views.get(container),same=previous&&previous.id===tour?.id;
+ const view=same?previous:{id:tour?.id,reader:null,chapterId:null,text:null,filter:'',completed:new Set(completedChapterIds)};views.set(container,view);
  const focused=container.contains(document.activeElement)?document.activeElement?.dataset?.tourFocus:null;
  const make=(tag,text,className)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(className)el.className=className;return el};
  const button=(text,callback,key,value='',className='button secondary')=>{const b=make('button',text,className);b.type='button';b.dataset[key]=value;b.dataset.tourFocus=key+':'+value;b.onclick=callback;return b};
@@ -19,11 +21,54 @@ export function renderTour(container,tour,{onReplan,onPrimary,onTopic,onRetry,se
   return;
  }
  const labels={preparing:'Готовим главу…',start:'Слушать экскурсию',resume:'Продолжить',continue:'Продолжить',pause:'Ⅱ Пауза',restart:'Слушать заново',retry:'Повторить главу'};
+ if(action==='choose')nodes.push(make('p',t('Выберите главу ниже'),'muted'));
+ else{
  const primary=button(t(labels[action]),onPrimary,'tourPrimary','','button primary');primary.disabled=['unavailable','preparing'].includes(action)||tour.status!=='ready';nodes.push(primary);
+ }
+ // Ask once on actual completion, not when opening saved progress. Never
+ // interrupt continuous playback or send a question on the listener's behalf.
+ for(const id of completedChapterIds){
+  if(view.completed.has(id))continue;
+  const c=tour.chapters.find(ch=>ch.id===id);
+  if(c&&c.topicId!=='overview')view.feedback=tour.topics.find(topic=>topic.id===c.topicId);
+ }
+ view.completed=new Set(completedChapterIds);
+ const redraw=()=>renderTour(container,tour,options);
+ if(view.feedback){
+  const topic=view.feedback,chapter=tour.chapters.find(ch=>ch.topicId===topic.id);
+  if(!chapter||!view.completed.has(chapter.id))view.feedback=null;
+  else{
+   const box=make('div',null,'tour-feedback');
+   box.dataset.tourFeedback=chapter.id;
+   const reply=ask=>{
+    view.feedback=null;
+    redraw();
+    if(ask)onAsk?.(topic);
+    else container.querySelector('[data-tour-primary]')?.focus({preventScroll:true});
+   };
+   box.append(make('strong',topic.title),make('p',t('Глава ответила на ваш вопрос?')),
+    button(t('Да, спасибо'),()=>reply(false),'tourAnswered',topic.id,'text-button'));
+   if(onAsk)box.append(button(t('Остался вопрос'),()=>reply(true),'tourAsk',topic.id,'text-button'));
+   nodes.push(box);
+  }
+ }
  nodes.push(make('h3',t('Главы экскурсии')));
+ const available=Object.keys(angles).filter(key=>tour.topics.some(topic=>topic.angle===key));
+ if(available.length>1){
+  const filter=make('select',null,'tour-filter');
+  filter.dataset.tourAngle='';filter.dataset.tourFocus='angle';
+  filter.setAttribute('aria-label',t('Показать темы'));
+  for(const key of ['',...available]){
+   const option=make('option',t(angles[key]||'Все темы'));option.value=key;filter.append(option);
+  }
+  filter.value=view.filter;
+  filter.onchange=()=>{view.filter=filter.value;redraw()};
+  nodes.push(filter);
+ }
  const list=make('ol',null,'tour-topics');list.setAttribute('aria-label',t('Главы экскурсии'));
  for(const [index,topicId] of ['overview',...tour.topics.map(topic=>topic.id)].entries()){
   const topic=tour.topics.find(t=>t.id===topicId),c=tour.chapters.find(c=>c.topicId===topicId);if(!c)continue;
+  if(view.filter&&topic&&topic.angle!==view.filter)continue;
   const item=make('li',null,'tour-topic');item.dataset.tourChapter=c.id;
   const title=topic?.title||t('Обзор'),done=completedChapterIds.includes(c.id),current=c.id===selected?.id;
   const status=c.status==='ready'?(done?t('Прослушано')+' · ':'')+'≈ '+(estimatedSeconds(c.text)<60?estimatedSeconds(c.text)+' '+t('сек'):Math.round(estimatedSeconds(c.text)/60)+' '+t('мин')):c.status==='insufficient'?t('Недостаточно материалов по этой теме'):c.status==='failed'?t('Не удалось подготовить главу.'):c.status==='generating'?t('Готовим главу…'):t('Глава по запросу');
@@ -32,7 +77,13 @@ export function renderTour(container,tour,{onReplan,onPrimary,onTopic,onRetry,se
   const choose=button('',()=>{view.requestedTopic=topicId;return retry?onRetry?.(topicId):onTopic?.(topicId)},retry?'tourRetry':'tourTopic',topicId,'tour-chapter-button');
   choose.setAttribute('aria-label',recap?t('Собрать обзор по готовым главам'):t(retry?'Повторить главу':'Слушать')+': '+title);choose.disabled=['failed','insufficient'].includes(c.status)&&!retry;choose.setAttribute('aria-current',current?'true':'false');
   choose.append(make('span',String(index+1),'tour-number'));
-  const label=make('span',null,'tour-chapter-label');label.append(make('strong',title),make('small',recap?t('Собрать обзор по готовым главам'):retry&&c.error.code==='verification_failed'?t('Текст не прошёл проверку. Нажмите, чтобы повторить.'):status));const icon=make('span',retry?'↻':current?'●':'','tour-chapter-icon'+(!retry&&!current?' tour-play-icon':''));icon.setAttribute('aria-hidden','true');choose.append(label,icon);item.append(choose);list.append(item);
+  const label=make('span',null,'tour-chapter-label');
+  if(topic&&Object.hasOwn(angles,topic.angle)){
+   const category=t(angles[topic.angle])+(topic.angle==='technical'?' · '+t('Только по выбору'):'');
+   label.append(make('small',category,'tour-category'));
+   choose.setAttribute('aria-label',choose.getAttribute('aria-label')+' · '+category);
+  }
+  label.append(make('strong',title),make('small',recap?t('Собрать обзор по готовым главам'):retry&&c.error.code==='verification_failed'?t('Текст не прошёл проверку. Нажмите, чтобы повторить.'):status));const icon=make('span',retry?'↻':current?'●':'','tour-chapter-icon'+(!retry&&!current?' tour-play-icon':''));icon.setAttribute('aria-hidden','true');choose.append(label,icon);item.append(choose);list.append(item);
  }nodes.push(list);
  const c=selected||tour.chapters.find(c=>c.topicId==='overview');
  if(c?.status==='ready'&&c.text){

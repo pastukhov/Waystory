@@ -111,3 +111,44 @@ test('stopping while waiting for the job slot prevents another request',async()=
  p.open(tour);const pending=p.play('history');await tick();p.stop();finish(tour);await pending;
  assert.equal(count,1);assert.deepEqual(calls,[]);p.dispose();
 });
+
+test('the opening evidence guides both list order and continuous playback, leaving technical topics on demand',async()=>{
+ const {p,narrator,calls}=setup(),tour=fixture();
+ tour.topics[0].angle='history';tour.topics[0].evidenceIds=['later'];
+ tour.topics[1].angle='detail';tour.topics[1].evidenceIds=['opening'];
+ tour.topics.unshift({id:'math',angle:'technical',title:'Calculations',evidenceIds:['opening']});
+ tour.chapters.push(chapter('math','planned'));
+ tour.chapters[0].claims=[{evidenceIds:['opening']},{evidenceIds:['later']}];
+ p.open(tour);
+ assert.deepEqual(p.getState().tour.topics.map(t=>t.id),['park','history','math']);
+ await p.primary();
+ for(const id of ['overview','park','history']){
+  assert.equal(p.getState().selected.topicId,id);
+  narrator.onComplete({id:'c-'+id});await tick();
+ }
+ assert.equal(calls.some(c=>c[0]==='prepare'),false);
+ assert.equal(p.getState().action,'restart');
+ await p.play('math');assert.equal(p.getState().selected.topicId,'math');
+ p.dispose();
+});
+test('overview generated on demand selects the related chapter before prefetch',async()=>{
+ const tour=fixture();
+ tour.topics.forEach(t=>{t.angle='detail';t.evidenceIds=[t.id]});
+ tour.chapters=tour.chapters.map(c=>chapter(c.topicId,'planned'));
+ const requests=[];
+ const {p}=setup({client:{prepareChapter:async(_,topic)=>{
+  requests.push(topic);return {...chapter(topic),claims:[{evidenceIds:['park']}]}
+ }}});
+ p.open(tour);await p.primary();await tick();
+ assert.deepEqual(requests,['overview','park']);
+ p.dispose();
+});
+test('a permanently failed technical topic never invites an impossible selection',()=>{
+ const {p}=setup(),tour=fixture();
+ tour.topics=[{id:'math',angle:'technical'}];
+ const math=chapter('math','failed');
+ tour.chapters=[chapter('overview','insufficient'),math];
+ p.open(tour);assert.equal(p.getState().action,'unavailable');
+ math.error={retryable:true};p.open(tour);assert.equal(p.getState().action,'choose');
+ p.dispose();
+});

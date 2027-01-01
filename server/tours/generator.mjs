@@ -2,7 +2,7 @@ import {guideDirection} from '../guide-direction.mjs';
 import {narrationStyle} from '../narration-style.mjs';
 import {TOUR_LIMITS as LIMITS} from './config.mjs';
 import {tourError,publicJobError} from './store.mjs';
-import {selectEvidence,normalizeFact,factHash} from './planner.mjs';
+import {selectEvidence,normalizeFact,factHash,topicAngles} from './planner.mjs';
 import {estimatedSeconds} from '../../dist/duration.mjs';
 
 const string={type:'string'},ids={type:'array',items:string};
@@ -103,6 +103,14 @@ export async function generateChapter({place,language,topic,spans,previousChapte
  const draft=overview?excerptDraft(previousChapters,evidence,language):null;
  const sources=overview&&!draft?overviewSources(evidence,topics):evidence;
  const refs=chapterReferences(sources),wireTopic={id:overview?'overview':'chapter',title:topic.title,evidenceIds:refs.spans.map(s=>s.id)};
+ if(overview&&topics.length){
+  const local=new Map(sources.map((span,i)=>[span.id,refs.spans[i].id]));
+  wireTopic.branches=topics.slice(0,LIMITS.maxTopics).map(t=>({
+   title:t.title,angle:t.angle,evidenceIds:t.evidenceIds.filter(id=>local.has(id)).map(id=>local.get(id))
+  })).filter(branch=>branch.evidenceIds.length);
+ }else if(!overview&&topicAngles.includes(topic.angle)){
+  wireTopic.angle=topic.angle;
+ }
  if(!overview&&typeof topic.summary==='string'&&topic.summary.trim()){
   wireTopic.summary=topic.summary.trim().slice(0,LIMITS.maxSummaryChars);
  }
@@ -125,7 +133,7 @@ export async function generateChapter({place,language,topic,spans,previousChapte
    if(new Set(keys).size!==keys.length||(!overview&&keys.some(key=>used.has(key)))){duplicate=true;issues=[{claimIndex:null,reason:'duplicate_claim'}];continue;}
    const check=async(candidate,shortened=false)=>{
     live();
-    const result=await review({text:candidate.text,claims:candidate.claims,previousClaims:verified},evidence,{signal:bounded,deadline,now,overview,shortened});
+    const result=await review({...(overview?{}:{topicTitle:topic.title}),text:candidate.text,claims:candidate.claims,previousClaims:verified},evidence,{signal:bounded,deadline,now,overview,shortened});
     live();return result;
    };
    let checked=await check(data);
