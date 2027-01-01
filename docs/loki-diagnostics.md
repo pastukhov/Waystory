@@ -69,3 +69,14 @@ gh workflow run logs.yml -R pastukhov/Waystory --ref main \
 ## Если скачивание артефакта недоступно
 
 Те же очищенные события дублируются в журнале запуска как JSON `{"event":"waystory_log_export","record":...}`. Их можно получить командой `gh run view RUN_ID -R pastukhov/Waystory --log` и сохранить локально для анализа. Сырые строки Loki не выводятся; действуют те же фильтры и лимиты. Артефакты хранятся 7 дней, а журнал запуска — согласно настройке retention GitHub Actions репозитория. Для разбора одного сбоя используйте request ID, чтобы сократить объём отчёта.
+
+### Tour diagnostics when GitHub download hosts are unavailable
+
+For a successful logs run, read the bounded `Tour diagnostics` notice through the GitHub checks API. Use the job ID from the selected run.
+
+```sh
+gh run view RUN_ID -R pastukhov/Waystory --json jobs --jq '.jobs[].databaseId'
+gh api repos/pastukhov/Waystory/check-runs/JOB_ID/annotations --jq '.[] | select(.title=="Tour diagnostics") | .message'
+```
+
+This notice is public. It includes counts, stage outcomes and allowlisted reasons only. T1 is the most recently started group in the selected window. Topics appear in first observed execution order, which can differ from playlist order. Speech HTTP counts cover the entire query. Narrow the window when the notice or Loki export is truncated.

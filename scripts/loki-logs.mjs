@@ -1,5 +1,6 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {tourReasons} from '../server/observability.mjs';
 import {safeLogLine} from '../server/diagnostics.mjs';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const placePattern=/^(osm:(node|way|relation):[1-9]\d*|wd:Q[1-9]\d*|wiki:[a-z-]+:[1-9]\d*)$/;
@@ -74,6 +75,33 @@ export function connectionEnvironment(env){
  if(env.LOKI_BEARER_TOKEN||env.LOKI_USERNAME||env.LOKI_PASSWORD||env.LOKI_TENANT_ID)throw Error('Set the trusted LOKI_URL secret before using Loki credentials.');
  return {...env,LOKI_URL:env.LOKI_DISCOVERY_URL};
 }
+// Public Actions notice. Input is the chronological, sanitized Loki export.
+// Use report-local ordinals only. Chapter order is execution order, not playlist order.
+export function tourSummary(entries){
+ const tours=new Map(),speech=new Map();
+ for(const e of entries){
+  if(e.event==='waystory_request'&&e.route==='/api/speech'&&/^[1-5]\d{2}$/.test(String(e.status))){
+   const status=Number(e.status);speech.set(status,(speech.get(status)||0)+1);
+  }
+  if(!['waystory_tour_job','waystory_tour_generation_detail'].includes(e.event)||!e.tourId||!e.chapterId)continue;
+  if(!['research','plan','generate','review'].includes(e.stage)||!['success','limited','rejected','error','timeout','budget'].includes(e.outcome))continue;
+  if(!tours.has(e.tourId))tours.set(e.tourId,new Map());
+  const chapters=tours.get(e.tourId);
+  if(!chapters.has(e.chapterId))chapters.set(e.chapterId,[]);
+  const reasons=[...new Set([e.reason,...(e.reasons||[])].filter(r=>tourReasons.includes(r)))];
+  const stage=e.event==='waystory_tour_generation_detail'?'output':e.stage;
+  chapters.get(e.chapterId).push([stage,e.outcome,reasons.join(',')].filter(Boolean).join(':'));
+ }
+ const lines=['speech '+([...speech].map(([code,n])=>code+'='+n).join(' ')||'none'),'tours='+tours.size];
+ for(const [index,chapters] of [...tours.values()].reverse().entries()){
+  for(const [key,events] of chapters){
+   const label=key==='overview'?'overview':key==='plan'?'plan':'topic';
+   lines.push('T'+(index+1)+' '+label+' '+events.join(' '));
+  }
+ }
+ const report=lines.join(' | ');
+ return report.length>3500?report.slice(0,3480)+' ... truncated':report;
+}
 export async function main(env=process.env){
  const options=logOptions(connectionEnvironment(env));if(!env.LOG_OUTPUT_DIR)throw Error('LOG_OUTPUT_DIR is required.');
  const {summary,entries}=await collectLogs(options);await mkdir(env.LOG_OUTPUT_DIR,{recursive:true,mode:0o700});
@@ -83,5 +111,6 @@ export async function main(env=process.env){
  // Emit only the same reconstructed records already written to the artifact.
  for(const entry of entries)console.log(JSON.stringify({event:'waystory_log_export',record:entry}));
  console.log(JSON.stringify(summary));
+ if(env.GITHUB_ACTIONS==='true')console.error('::notice title=Tour diagnostics::exported='+summary.exported+' discarded='+summary.discarded+' truncated='+summary.truncated+' | '+tourSummary(entries));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(error=>{console.error(error.message);process.exitCode=1});
