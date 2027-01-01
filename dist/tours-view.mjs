@@ -28,10 +28,11 @@ export function renderTour(container,tour,{onReplan,onPrimary,onTopic,onRetry,se
   const title=topic?.title||t('Обзор'),done=completedChapterIds.includes(c.id),current=c.id===selected?.id;
   const status=c.status==='ready'?(done?t('Прослушано')+' · ':'')+'≈ '+(estimatedSeconds(c.text)<60?estimatedSeconds(c.text)+' '+t('сек'):Math.round(estimatedSeconds(c.text)/60)+' '+t('мин')):c.status==='insufficient'?t('Недостаточно материалов по этой теме'):c.status==='failed'?t('Не удалось подготовить главу.'):c.status==='generating'?t('Готовим главу…'):t('Глава по запросу');
   const retry=c.status==='failed'&&c.error?.retryable;
+  const recap=retry&&c.error.code==='verification_failed'&&topicId==='overview'&&tour.chapters.filter(v=>v.status==='ready'&&v.claims?.length).length>=2;
   const choose=button('',()=>{view.requestedTopic=topicId;return retry?onRetry?.(topicId):onTopic?.(topicId)},retry?'tourRetry':'tourTopic',topicId,'tour-chapter-button');
-  choose.setAttribute('aria-label',t(retry?'Повторить главу':'Слушать')+': '+title);choose.disabled=['failed','insufficient'].includes(c.status)&&!retry;choose.setAttribute('aria-current',current?'true':'false');
+  choose.setAttribute('aria-label',recap?t('Собрать обзор по готовым главам'):t(retry?'Повторить главу':'Слушать')+': '+title);choose.disabled=['failed','insufficient'].includes(c.status)&&!retry;choose.setAttribute('aria-current',current?'true':'false');
   choose.append(make('span',String(index+1),'tour-number'));
-  const label=make('span',null,'tour-chapter-label');label.append(make('strong',title),make('small',retry&&c.error.code==='verification_failed'?t('Текст не прошёл проверку. Нажмите, чтобы повторить.'):status));const icon=make('span',retry?'↻':current?'●':'','tour-chapter-icon'+(!retry&&!current?' tour-play-icon':''));icon.setAttribute('aria-hidden','true');choose.append(label,icon);item.append(choose);list.append(item);
+  const label=make('span',null,'tour-chapter-label');label.append(make('strong',title),make('small',recap?t('Собрать обзор по готовым главам'):retry&&c.error.code==='verification_failed'?t('Текст не прошёл проверку. Нажмите, чтобы повторить.'):status));const icon=make('span',retry?'↻':current?'●':'','tour-chapter-icon'+(!retry&&!current?' tour-play-icon':''));icon.setAttribute('aria-hidden','true');choose.append(label,icon);item.append(choose);list.append(item);
  }nodes.push(list);
  const c=selected||tour.chapters.find(c=>c.topicId==='overview');
  if(c?.status==='ready'&&c.text){

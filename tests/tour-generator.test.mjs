@@ -295,3 +295,66 @@ test('overview recovery respects the shared five-call budget including technical
   }finally{await f.close()}
  }
 });
+
+test('cached failed overview can be rebuilt from intact verified excerpts with one independent review and no writing call',async()=>{
+ const reviews=[];let charges=0;
+ const f=fixture({consume:()=>{charges++},review:async(value,evidence,options)=>{
+  await options.consumeCall();reviews.push({value,evidence});return supported();
+ }});
+ try{
+  const topics=spans.map((s,i)=>({id:'theme'+i,title:'Тема '+i,status:'available',evidenceIds:[s.id]}));
+  const chapters=topics.map((t,i)=>({topicId:t.id,status:'ready',...answer(docs[i].text,t.evidenceIds)}));
+  const input={placeId:place.id,language:'ru'};
+  const old=f.store.create('a',{...input,status:'ready',topics,snapshot:{documents:docs},sourceFingerprint:'fixture',chapters:[
+   {topicId:'overview',status:'failed',error:{code:'verification_failed',retryable:false}},...chapters
+  ]});
+  const progress=f.store.saveProgress('a',old.id,{chapterId:'theme1',chunkIndex:0,offsetSeconds:4,completedChapterIds:['theme0']});
+  assert.equal((await f.service.start('a',input)).tourId,old.id);assert.equal(charges,0);
+  await f.service.chapter('a',old.id,'overview',{retry:true});await f.jobs.drain();
+  const result=f.service.get('a',old.id),summary=result.chapters[0];
+  assert.equal(summary.status,'ready');assert.equal(f.calls(),0);assert.equal(charges,1);
+  assert.equal(reviews.length,1);assert.deepEqual(reviews[0].evidence,spans);
+  assert.deepEqual(reviews[0].value.claims,chapters.flatMap(c=>c.claims));
+  assert.equal(summary.text,chapters.map(c=>c.text).join('\n\n'));
+  assert.equal(summary.text,reviews[0].value.text);assert.deepEqual(summary.coveredFactKeys,summary.claims.map(coveredFactKey));
+  assert.deepEqual(result.progress,progress);assert.deepEqual(result.chapters.slice(1),old.chapters.slice(1));
+  assert.equal((await f.service.chapter('a',old.id,'overview')).status,200);assert.equal(charges,1);
+ }finally{await f.close()}
+});
+
+test('overview excerpts never bypass review and rejected or stale text cannot be used as evidence',async()=>{
+ const previousChapters=spans.map((s,i)=>({topicId:'theme'+i,status:'ready',...answer(docs[i].text,[s.id])}));
+ previousChapters[1].claims[0].evidenceIds=['expired'];
+ previousChapters.push({status:'failed',...answer('Не подтверждено.')});
+ const reviewed=[];
+ const c=await generateChapter({place,language:'ru',topic:{id:'overview',evidenceIds:spans.map(s=>s.id)},spans,previousChapters},{
+  complete:async()=>wireAnswer(),review:async value=>{reviewed.push(value);return {outcome:'rejected',issues:[{reason:'contradiction',claimIndex:null}]}}
+ });
+ assert.deepEqual(reviewed[0].claims,[previousChapters[0].claims[0],previousChapters[2].claims[0]]);
+ assert.equal(c.status,'failed');assert.equal(c.error.code,'verification_failed');assert.equal(c.text,null);
+});
+
+test('fresh overview writes from plan evidence but reviewer sees the full bounded context',async()=>{
+ let writer,reviewed;
+ const f=fixture({complete:async request=>{
+  if(request.schema.name==='tour_plan')return {topics:[{title:'Парк',summary:'О парке.',evidenceIds:['e2'],status:'available',reason:null}]};
+  writer=JSON.parse(request.messages[1].content);return wireAnswer(docs[1].text,['e2']);
+ },review:async(value,evidence)=>{reviewed={value,evidence};return supported()}});
+ try{
+  await f.service.start('a',{placeId:place.id,language:'ru'});await f.jobs.drain();await new Promise(resolve=>setImmediate(resolve));await f.jobs.drain();
+  assert.deepEqual(writer.spans.map(s=>s.text),[docs[0].text,docs[1].text]);
+  assert.deepEqual(reviewed.value.claims[0].evidenceIds,[spans[1].id]);assert.deepEqual(reviewed.evidence,spans);
+ }finally{await f.close()}
+});
+
+test('rejected excerpt draft is repaired with scoped refs and the resulting overview is checked again',async()=>{
+ const previousChapters=spans.slice(1).map((s,i)=>({topicId:'theme'+i,status:'ready',...answer(s.text,[s.id])}));
+ const reviews=[];let repair;
+ const c=await generateChapter({place,language:'ru',topic:{id:'overview',evidenceIds:spans.map(s=>s.id)},spans,previousChapters},{
+  complete:async request=>{repair=JSON.parse(request.messages[1].content);return wireAnswer()},
+  review:async value=>{reviews.push(value);return reviews.length===1?{outcome:'rejected',issues:[{claimIndex:0,reason:'unsupported_claim'}]}:supported()}
+ });
+ assert.equal(c.status,'ready');assert.equal(c.text,answer().text);assert.equal(reviews.length,2);
+ assert.deepEqual(repair.previousSegments.map(s=>s.evidenceIds),[['e2'],['e3']]);
+ assert.equal(reviews[1].text,c.text);assert.deepEqual(c.evidenceIds,[spans[0].id]);
+});
