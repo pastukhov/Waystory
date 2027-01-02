@@ -133,7 +133,7 @@ export async function generateChapter({place,language,topic,spans,previousChapte
    if(new Set(keys).size!==keys.length||(!overview&&keys.some(key=>used.has(key)))){duplicate=true;issues=[{claimIndex:null,reason:'duplicate_claim'}];continue;}
    const check=async(candidate,shortened=false)=>{
     live();
-    const result=await review({...(overview?{}:{topicTitle:topic.title}),text:candidate.text,claims:candidate.claims,previousClaims:verified},evidence,{signal:bounded,deadline,now,overview,shortened});
+    const result=await review({...(overview?{}:{topicTitle:topic.title,topicSummary:wireTopic.summary}),text:candidate.text,claims:candidate.claims,previousClaims:verified},evidence,{signal:bounded,deadline,now,overview,shortened});
     live();return result;
    };
    let checked=await check(data);
