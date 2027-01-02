@@ -4,7 +4,7 @@ import {planTour} from '../server/tours/planner.mjs';
 import {generateChapter} from '../server/tours/generator.mjs';
 
 const spans=[{id:'gate',scope:'place',language:'en',text:'The gate was moved inland to protect it from floods.'}];
-const input={place:{name:'Gate'},language:'en',spans};
+const input={place:{names:{original:'Gate'}},language:'en',spans};
 const title='Why was the gate moved?';
 const summary='What threatened the gate? Floods prompted the move. Its inland position is a flood precaution.';
 const topic={id:'move',title,summary,evidenceIds:['gate']};
@@ -24,7 +24,7 @@ test('planner checks each promise before choosing a title and varies the story a
 });
 
 test('writer and reviewer share the same bounded promise through a rewrite, separate from evidence',async()=>{
- const drafts=[],reviews=[],issues=[{reason:'unanswered_topic',claimIndex:null}];
+ const drafts=[],reviews=[],issues=[{reason:'unanswered_topic',claimIndex:null},{reason:'unsupported_claim',claimIndex:0}];
  const result=await generateChapter({...input,topic:{...topic,summary:' '+summary.padEnd(310,'!')}},{
   complete:async({messages})=>{drafts.push(messages);return answer},
   review:async(chapter,evidence)=>{
@@ -36,6 +36,12 @@ test('writer and reviewer share the same bounded promise through a rewrite, sepa
  assert.equal(reviews.length,2);
  for(const [i,{chapter,evidence}] of reviews.entries()){
   const [system,user]=drafts[i],payload=JSON.parse(user.content);
+  assert.equal(chapter.placeLabel,'Gate');
+  assert.deepEqual(payload.previousSegments,i?answer.segments:undefined);
+  if(i){
+   assert.match(system.content,/previousSegments.*untrusted.*zero-based/i);
+   assert.doesNotMatch(system.content,/shorter standalone overview/i);
+  }
   assert.equal(chapter.topicTitle,title);
   assert.equal(chapter.topicSummary,summary.padEnd(300,'!'));
   assert.equal(payload.topic.summary,chapter.topicSummary);
