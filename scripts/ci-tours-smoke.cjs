@@ -45,11 +45,18 @@ const {chromium}=require('playwright');
   assert.equal((await retryRequest).postDataJSON().retryTourId,exhausted.id);
   await page.locator('[data-tour-primary]').waitFor();assert.equal(await page.locator('#story-play').isVisible(),false);assert.equal(await page.locator('.tour-reader').evaluate(el=>el.open),false);assert.equal(await page.locator('.tour-topics details').count(),0);assert.equal(await page.locator('.tour-topic').count(),5);assert.equal(posts.includes('legacy-guide'),false);assert.equal(posts.includes('legacy-enrich'),false);assert.equal(await page.locator('.depth-switch').isVisible(),false);assert.equal(await page.locator('#story-text h3').count(),0);assert.equal(await page.locator('#story-text .source-paragraph').count(),2);
   const starts=panel.locator('[data-tour-start]');
-  assert.deepEqual(await starts.evaluateAll(items=>items.map(b=>b.dataset.tourStart)),['park','slow','history']);
-  assert.deepEqual(await starts.locator('strong').allTextContents(),language==='ru'
+  assert.equal(await starts.count(),3);
+  assert.equal(await panel.locator('[data-tour-start]:not([data-tour-topic])').count(),0);
+  const prompts=language==='ru'
    ?['Что здесь заметить?','Как и почему?','Что здесь происходило?']
-   :['What should I look for?','How and why?','What happened here?']);
-  assert.deepEqual(await starts.locator('small').allTextContents(),[1,3,0].map(i=>tour.topics[i].title));
+   :['What should I look for?','How and why?','What happened here?'];
+  for(const [j,i] of [1,3,0].entries()){
+   const row=panel.locator('[data-tour-start="'+tour.topics[i].id+'"]');
+   assert.equal(await row.locator('.tour-category').textContent(),prompts[j]+(tour.topics[i].angle==='technical'?(language==='ru'?' · Только по выбору':' · Manual playback only'):''));
+   assert.equal(await row.locator('strong').textContent(),tour.topics[i].title);
+   assert.equal(await row.locator('small').count(),2);
+  }
+  assert.match(await panel.locator('[data-tour-start="park"]').innerText(),/≈/);
   await page.setViewportSize({width:320,height:740});
   assert.ok(await starts.evaluateAll(items=>items.every(b=>b.clientWidth>=b.scrollWidth&&b.clientHeight>=44)));
   await page.setViewportSize({width:390,height:844});
@@ -58,7 +65,7 @@ const {chromium}=require('playwright');
    const choices=(topics,options={})=>{
     const container=document.createElement('div');
     renderTour(container,{...tour,topics},{onTopic(){},...options});
-    return [...container.querySelectorAll('[data-tour-start] strong')].map(el=>el.textContent);
+    return [...container.querySelectorAll('[data-tour-start] .tour-category')].map(el=>el.textContent);
    };
    const legacy=tour.topics.map(({intent,...topic})=>topic);
    const [history,park,failed,slow]=tour.topics;
@@ -66,8 +73,8 @@ const {chromium}=require('playwright');
     choices([history,park,{...slow,intent:'notice'}]),choices(tour.topics,{action:'preparing'}),
     choices(tour.topics,{completedChapterIds:['c-overview']})];
   },tour);
-  assert.deepEqual(variants[0].sort(),(language==='ru'?['История места','Что рассмотреть','Технические подробности']:['Place story','What to look for','Technical details']).sort());
-  assert.deepEqual(variants.slice(1),[[],language==='ru'?['Что здесь заметить?','Что здесь происходило?']:['What should I look for?','What happened here?'],[],[]]);
+  assert.deepEqual(variants[0].sort(),(language==='ru'?['История места','Что рассмотреть','Технические подробности · Только по выбору']:['Place story','What to look for','Technical details · Manual playback only']).sort());
+  assert.deepEqual(variants.slice(1),[[],language==='ru'?['Что здесь происходило?','Что здесь заметить?']:['What happened here?','What should I look for?'],[],[]]);
   const filter=panel.locator('[data-tour-angle]');
   assert.equal(await filter.count(),1);
   await filter.selectOption('detail');

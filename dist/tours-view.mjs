@@ -7,11 +7,11 @@ function startingPoints(tour){
  // Older plans only describe angles. Never infer a question from the title.
  const legacy=tour.topics.every(topic=>!Object.hasOwn(topic,'intent'));
  const labels=legacy?angles:intents;
- const choices=[];
+ const choices=new Map();
  for(const [key,label] of Object.entries(labels)){
   const topic=tour.topics.find(topic=>(legacy?topic.angle:topic.intent)===key&&
    tour.chapters.some(c=>c.topicId===topic.id&&['ready','planned','generating'].includes(c.status)));
-  if(topic)choices.push({topic,label});
+  if(topic)choices.set(topic.id,label);
  }
  return choices;
 }
@@ -66,22 +66,10 @@ export function renderTour(container,tour,options={}){
   }
  }
  const playTopic=(topicId,retry=false)=>{view.requestedTopic=topicId;return retry?onRetry?.(topicId):onTopic?.(topicId)};
- if(tour.status==='ready'&&action==='start'&&!view.filter&&!selected&&!options.cursor&&!tour.progress&&!completedChapterIds.length){
-  const choices=startingPoints(tour);
-  if(choices.length>1){
-   const section=make('section',null,'tour-starts');
-   section.append(make('h3',t('Что вам интересно?')));
-   for(const {topic,label} of choices){
-    const start=button('',()=>playTopic(topic.id),'tourStart',topic.id,'tour-start');
-    start.setAttribute('aria-label',t('Слушать')+': '+t(label)+' · '+topic.title);
-    const icon=make('span',null,'tour-play-icon');icon.setAttribute('aria-hidden','true');
-    start.append(icon,make('strong',t(label)),make('small',topic.title));
-    section.append(start);
-   }
-   nodes.push(section);
-  }
- }
- nodes.push(make('h3',t('Главы экскурсии')));
+ const fresh=tour.status==='ready'&&action==='start'&&!view.filter&&!selected&&!options.cursor&&!tour.progress&&!completedChapterIds.length;
+ const choices=fresh?startingPoints(tour):null;
+ const suggest=choices?.size>1;
+ nodes.push(make('h3',t(suggest?'Что вам интересно?':'Главы экскурсии')));
  const available=Object.keys(angles).filter(key=>tour.topics.some(topic=>topic.angle===key));
  if(available.length>1){
   const filter=make('select',null,'tour-filter');
@@ -107,8 +95,10 @@ export function renderTour(container,tour,options={}){
   choose.setAttribute('aria-label',recap?t('Собрать обзор по готовым главам'):t(retry?'Повторить главу':'Слушать')+': '+title);choose.disabled=['failed','insufficient'].includes(c.status)&&!retry;choose.setAttribute('aria-current',current?'true':'false');
   choose.append(make('span',String(index+1),'tour-number'));
   const label=make('span',null,'tour-chapter-label');
-  if(topic&&Object.hasOwn(angles,topic.angle)){
-   const category=t(angles[topic.angle])+(topic.angle==='technical'?' · '+t('Только по выбору'):'');
+  const prompt=suggest&&choices.get(topicId);
+  if(prompt)choose.dataset.tourStart=topicId;
+  if(topic&&(prompt||Object.hasOwn(angles,topic.angle))){
+   const category=t(prompt||angles[topic.angle])+(topic.angle==='technical'?' · '+t('Только по выбору'):'');
    label.append(make('small',category,'tour-category'));
    choose.setAttribute('aria-label',choose.getAttribute('aria-label')+' · '+category);
   }
@@ -122,7 +112,5 @@ export function renderTour(container,tour,options={}){
  }else if(view.reader?.open&&view.chapterId){nodes.push(view.reader)}
  // Reuse the reader so a voice state update cannot reset its disclosure/scroll.
  container.replaceChildren(...nodes);
- if(focused?.startsWith('tourStart:')&&selected){
-  list.querySelector('[aria-current="true"]')?.focus();
- }else if(focused){const target=[...container.querySelectorAll('[data-tour-focus]')].find(el=>el.dataset.tourFocus===focused);target?.focus({preventScroll:true})}
+ if(focused){const target=[...container.querySelectorAll('[data-tour-focus]')].find(el=>el.dataset.tourFocus===focused);target?.focus({preventScroll:true})}
 }
