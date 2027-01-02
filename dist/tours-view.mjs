@@ -2,6 +2,19 @@ import {t} from './i18n.mjs';
 import {estimatedSeconds} from './duration.mjs';
 const views=new WeakMap();
 const angles={detail:'Что рассмотреть',people:'Люди',history:'История места',technical:'Технические подробности'};
+const intents={notice:'Что здесь заметить?',explain:'Как и почему?',past:'Что здесь происходило?'};
+function startingPoints(tour){
+ // Older plans only describe angles. Never infer a question from the title.
+ const legacy=tour.topics.every(topic=>!Object.hasOwn(topic,'intent'));
+ const labels=legacy?angles:intents;
+ const choices=[];
+ for(const [key,label] of Object.entries(labels)){
+  const topic=tour.topics.find(topic=>(legacy?topic.angle:topic.intent)===key&&
+   tour.chapters.some(c=>c.topicId===topic.id&&['ready','planned','generating'].includes(c.status)));
+  if(topic)choices.push({topic,label});
+ }
+ return choices;
+}
 export function renderTour(container,tour,options={}){
  const {onReplan,onPrimary,onTopic,onRetry,onAsk,selected,action='start',completedChapterIds=[]}=options;
  const previous=views.get(container),same=previous&&previous.id===tour?.id;
@@ -52,6 +65,22 @@ export function renderTour(container,tour,options={}){
    nodes.push(box);
   }
  }
+ const playTopic=(topicId,retry=false)=>{view.requestedTopic=topicId;return retry?onRetry?.(topicId):onTopic?.(topicId)};
+ if(tour.status==='ready'&&action==='start'&&!view.filter&&!selected&&!options.cursor&&!tour.progress&&!completedChapterIds.length){
+  const choices=startingPoints(tour);
+  if(choices.length>1){
+   const section=make('section',null,'tour-starts');
+   section.append(make('h3',t('Что вам интересно?')));
+   for(const {topic,label} of choices){
+    const start=button('',()=>playTopic(topic.id),'tourStart',topic.id,'tour-start');
+    start.setAttribute('aria-label',t('Слушать')+': '+t(label)+' · '+topic.title);
+    const icon=make('span',null,'tour-play-icon');icon.setAttribute('aria-hidden','true');
+    start.append(icon,make('strong',t(label)),make('small',topic.title));
+    section.append(start);
+   }
+   nodes.push(section);
+  }
+ }
  nodes.push(make('h3',t('Главы экскурсии')));
  const available=Object.keys(angles).filter(key=>tour.topics.some(topic=>topic.angle===key));
  if(available.length>1){
@@ -74,7 +103,7 @@ export function renderTour(container,tour,options={}){
   const status=c.status==='ready'?(done?t('Прослушано')+' · ':'')+'≈ '+(estimatedSeconds(c.text)<60?estimatedSeconds(c.text)+' '+t('сек'):Math.round(estimatedSeconds(c.text)/60)+' '+t('мин')):c.status==='insufficient'?t('Недостаточно материалов по этой теме'):c.status==='failed'?t('Не удалось подготовить главу.'):c.status==='generating'?t('Готовим главу…'):t('Глава по запросу');
   const retry=c.status==='failed'&&c.error?.retryable;
   const recap=retry&&c.error.code==='verification_failed'&&topicId==='overview'&&tour.chapters.filter(v=>v.status==='ready'&&v.claims?.length).length>=2;
-  const choose=button('',()=>{view.requestedTopic=topicId;return retry?onRetry?.(topicId):onTopic?.(topicId)},retry?'tourRetry':'tourTopic',topicId,'tour-chapter-button');
+  const choose=button('',()=>playTopic(topicId,retry),retry?'tourRetry':'tourTopic',topicId,'tour-chapter-button');
   choose.setAttribute('aria-label',recap?t('Собрать обзор по готовым главам'):t(retry?'Повторить главу':'Слушать')+': '+title);choose.disabled=['failed','insufficient'].includes(c.status)&&!retry;choose.setAttribute('aria-current',current?'true':'false');
   choose.append(make('span',String(index+1),'tour-number'));
   const label=make('span',null,'tour-chapter-label');
@@ -93,5 +122,7 @@ export function renderTour(container,tour,options={}){
  }else if(view.reader?.open&&view.chapterId){nodes.push(view.reader)}
  // Reuse the reader so a voice state update cannot reset its disclosure/scroll.
  container.replaceChildren(...nodes);
- if(focused){const target=[...container.querySelectorAll('[data-tour-focus]')].find(el=>el.dataset.tourFocus===focused);target?.focus({preventScroll:true})}
+ if(focused?.startsWith('tourStart:')&&selected){
+  list.querySelector('[aria-current="true"]')?.focus();
+ }else if(focused){const target=[...container.querySelectorAll('[data-tour-focus]')].find(el=>el.dataset.tourFocus===focused);target?.focus({preventScroll:true})}
 }

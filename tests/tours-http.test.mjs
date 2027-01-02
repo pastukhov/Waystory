@@ -84,7 +84,7 @@ async function liveFixture(t,{holdPlan=false,limit=30,repair=false,policy='wikim
   let result,finish='stop';
   if(name==='tour_plan'){
    if(holdPlan)await gate;
-   result={topics:[{title:'История',summary:'История дворца.',evidenceIds:[payload.spans[0].id],status:'available',reason:null}]};
+   result={topics:[{title:'История',summary:'История дворца.',angle:'history',intent:'past',evidenceIds:[payload.spans[0].id],status:'available',reason:null}]};
   }else if(name==='tour_chapter'){
    const text='Дворец построен в XVIII веке.',ids=[payload.spans[0].id];result={language:'ru',segments:[{text,evidenceIds:ids}]};
   }else{reviewCalls++;result={supported:true,issues:[]};if(repair&&reviewCalls===1)finish='length'}
@@ -102,6 +102,7 @@ test('real composition reserves duplicate once, researches full corpus with offi
  await f.wait(start.body.tourId,tour=>tour.status==='planning'&&f.calls.length===1);
  const duplicate=await f.request('/api/tours','POST',{placeId:f.place.id,language:'ru'});assert.deepEqual(duplicate,start);assert.equal(f.calls.length,1);
  f.release();const tour=await f.wait(start.body.tourId,tour=>tour.chapters[0]?.status==='ready');
+ assert.equal(tour.topics[0].intent,'past');
  assert.deepEqual(f.profiles,['tour']);assert.ok(f.sourceCalls.some(url=>new URL(url).searchParams.get('action')==='parse'));
  assert.ok(JSON.stringify(f.calls[0].body).includes('PRIVATE_SOURCE_ONLY'));assert.ok(JSON.parse(f.calls[0].body.messages[1].content).spans.reduce((n,s)=>n+s.text.length,0)>6000);
  assert.deepEqual(f.calls.map(c=>c.name),['tour_plan','tour_chapter','chapter_grounding','chapter_grounding']);assert.equal(f.usage().ai.used,4);

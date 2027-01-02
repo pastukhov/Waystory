@@ -71,3 +71,24 @@ test('tour angles are bounded, optional for old plans and allocated without padd
  assert.deepEqual(item.properties.angle.enum,['detail','people','history','technical']);
  assert.match(request.messages[0].content,/calculations/i);
 });
+
+test('planner requests a bounded nullable listener intent independent of angle',async()=>{
+ for(const language of ['ru','en']){
+  await planTour({language,spans},{complete:async({schema,messages})=>{
+   const item=schema.schema.properties.topics.items;
+   assert.ok(item.required.includes('intent'));
+   assert.deepEqual(item.properties.intent,{type:['string','null'],enum:['notice','explain','past',null]});
+   assert.match(messages[0].content,/intent.*independently of angle/i);
+   return {topics:[]};
+  }});
+ }
+});
+
+test('planner preserves explicit null and omits invalid or missing intent without losing the topic',async()=>{
+ const rows=['notice','explain','past',null,'history'].map((intent,i)=>({...topic('T'+i,['e1']),angle:'detail',intent}));
+ rows.push({...topic('Legacy',['e1']),angle:'detail'});
+ const plan=await planTour({language:'en',spans},{complete:async()=>({topics:rows})});
+ assert.deepEqual(plan.map(t=>t.intent),['notice','explain','past',null,undefined,undefined]);
+ assert.ok(plan.every(t=>t.angle==='detail'));
+ assert.ok(plan.slice(4).every(t=>!Object.hasOwn(t,'intent')));
+});
