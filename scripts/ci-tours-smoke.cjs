@@ -6,7 +6,7 @@ const {chromium}=require('playwright');
  try{browser=await chromium.launch({headless:true});for(const language of ['ru','en']){
   const ctx=await browser.newContext({locale:language==='ru'?'ru-RU':'en-GB',viewport:{width:390,height:844}}),page=await ctx.newPage(),errors=[],posts=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
   let releaseHistory;const historyGate=new Promise(resolve=>releaseHistory=resolve);let expired=false,slow=false,expireText=null,signedOut=false;const ch=(topicId,status='ready')=>({id:'c-'+topicId,topicId,status,text:status==='ready'?(topicId==='overview'?(language==='ru'?'Усадьба сохранила планировку парка и парадный дворец. Здесь можно узнать об архитектуре и жизни владельцев. ':'The estate retains its park layout and ceremonial palace. Discover the architecture and the lives of its owners. ').repeat(5):'Verified '+topicId+' text.'):null,estimatedSeconds:70,error:status==='failed'?{code:language==='ru'?'verification_failed':'provider_timeout',retryable:true}:null});
-  const tour={id:'tour-fixture',placeId:'wiki:ru:173387',language,status:'ready',topics:[{id:'history',angle:'history',title:language==='ru'?'История':'History',summary:'History summary'},{id:'park',angle:'detail',title:language==='ru'?'Парк':'Park',summary:'Park summary'},{id:'failed',title:language==='ru'?'Коллекция':'Collection'},{id:'slow',angle:'technical',title:language==='ru'?'Подготовка':'Preparation'}],chapters:[ch('overview'),ch('history','planned'),ch('park'),ch('slow','planned'),ch('failed','failed')]};
+  const tour={id:'tour-fixture',placeId:'wiki:ru:173387',language,status:'ready',topics:[{id:'history',angle:'history',intent:'past',title:language==='ru'?'История':'History',summary:'History summary'},{id:'park',angle:'detail',intent:'notice',title:language==='ru'?'Парк':'Park',summary:'Park summary'},{id:'failed',intent:'explain',title:language==='ru'?'Коллекция':'Collection'},{id:'slow',angle:'technical',intent:'explain',title:language==='ru'?'Подготовка':'Preparation'}],chapters:[ch('overview'),ch('history','planned'),ch('park'),ch('slow','planned'),ch('failed','failed')]};
   await ctx.addInitScript(()=>{Object.defineProperty(navigator,'geolocation',{value:{getCurrentPosition(success){queueMicrotask(()=>success({coords:{latitude:43.6,longitude:39.7,accuracy:20}}))}}});Object.defineProperty(window,'speechSynthesis',{value:undefined});window.fixtureAudio=[];window.Audio=class{constructor(){window.fixtureAudio.push(this);this.currentTime=0;this.duration=60}play(){return Promise.resolve()}pause(){}load(){}removeAttribute(){} };});
   await page.route('https://fonts.**/**',r=>r.abort());await page.route('**/api/session',r=>r.fulfill({json:{enabled:true,user:expired||signedOut?null:{name:'Pilot'}}}));await page.route('**/auth/logout',r=>{signedOut=true;return r.fulfill({json:{ok:true}})});await page.route('**/api/config',r=>r.fulfill({json:{ai:!expired,tours:!expired,tts:!expired,multisource:true}}));
   const place={id:tour.placeId,refs:[{provider:'wikipedia',language:'ru',pageId:173387}],names:{original:'Кусково',[language]:language==='ru'?'Кусково':'Kuskovo'},coordinates:{lat:55.73,lon:37.81},sourceIds:[]};
@@ -44,15 +44,61 @@ const {chromium}=require('playwright');
   await panel.locator('[data-tour-replan]').click();
   assert.equal((await retryRequest).postDataJSON().retryTourId,exhausted.id);
   await page.locator('[data-tour-primary]').waitFor();assert.equal(await page.locator('#story-play').isVisible(),false);assert.equal(await page.locator('.tour-reader').evaluate(el=>el.open),false);assert.equal(await page.locator('.tour-topics details').count(),0);assert.equal(await page.locator('.tour-topic').count(),5);assert.equal(posts.includes('legacy-guide'),false);assert.equal(posts.includes('legacy-enrich'),false);assert.equal(await page.locator('.depth-switch').isVisible(),false);assert.equal(await page.locator('#story-text h3').count(),0);assert.equal(await page.locator('#story-text .source-paragraph').count(),2);
+  const starts=panel.locator('[data-tour-start]');
+  assert.deepEqual(await starts.evaluateAll(items=>items.map(b=>b.dataset.tourStart)),['park','slow','history']);
+  assert.deepEqual(await starts.locator('strong').allTextContents(),language==='ru'
+   ?['Что здесь заметить?','Как и почему?','Что здесь происходило?']
+   :['What should I look for?','How and why?','What happened here?']);
+  assert.deepEqual(await starts.locator('small').allTextContents(),[1,3,0].map(i=>tour.topics[i].title));
+  await page.setViewportSize({width:320,height:740});
+  assert.ok(await starts.evaluateAll(items=>items.every(b=>b.clientWidth>=b.scrollWidth&&b.clientHeight>=44)));
+  await page.setViewportSize({width:390,height:844});
+  const variants=await page.evaluate(async tour=>{
+   const {renderTour}=await import('/tours-view.mjs');
+   const choices=(topics,options={})=>{
+    const container=document.createElement('div');
+    renderTour(container,{...tour,topics},{onTopic(){},...options});
+    return [...container.querySelectorAll('[data-tour-start] strong')].map(el=>el.textContent);
+   };
+   const legacy=tour.topics.map(({intent,...topic})=>topic);
+   const [history,park,failed,slow]=tour.topics;
+   return [choices(legacy),choices([history,{...park,intent:null},failed]),
+    choices([history,park,{...slow,intent:'notice'}]),choices(tour.topics,{action:'preparing'}),
+    choices(tour.topics,{completedChapterIds:['c-overview']})];
+  },tour);
+  assert.deepEqual(variants[0].sort(),(language==='ru'?['История места','Что рассмотреть','Технические подробности']:['Place story','What to look for','Technical details']).sort());
+  assert.deepEqual(variants.slice(1),[[],language==='ru'?['Что здесь заметить?','Что здесь происходило?']:['What should I look for?','What happened here?'],[],[]]);
   const filter=panel.locator('[data-tour-angle]');
   assert.equal(await filter.count(),1);
   await filter.selectOption('detail');
+  assert.equal(await starts.count(),0);
   assert.equal(await panel.locator('[data-tour-topic="history"]').count(),0);
   assert.equal(await panel.locator('[data-tour-topic="park"]').count(),1);
   await filter.selectOption('');
   assert.equal(await panel.locator('.tour-topic').count(),5);
   assert.equal(await panel.locator('[data-tour-feedback]').count(),0);
   if(process.env.NAVIGATION_SCREENSHOT_DIR){const dir=process.env.NAVIGATION_SCREENSHOT_DIR;require('node:fs').mkdirSync(dir,{recursive:true});await page.screenshot({path:dir+'/'+language+'-tour-ready-390.png'});await page.locator('.tour-reader summary').click();await page.locator('.tour-reader summary').evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:dir+'/'+language+'-tour-reader-390.png'});await page.locator('.tour-reader summary').click();await page.locator('#story-dialog').evaluate(el=>el.scrollTop=0)}
+  // Keyboard activation plays just one chapter, replacing even a pinned overview.
+  await page.locator('.tour-reader summary').click();
+  await panel.locator('[data-tour-start="park"]').press('Enter');
+  await page.waitForFunction(()=>window.fixtureAudio.some(a=>a.onended));
+  assert.equal(await panel.getAttribute('data-current'),'c-park');
+  assert.equal(await starts.count(),0);
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.tourTopic),'park');
+  assert.equal(await page.locator('.tour-reader-text').textContent(),'Verified park text.');
+  await end();
+  await panel.locator('[data-tour-feedback="c-park"]').waitFor();
+  assert.equal(await panel.getAttribute('data-current'),'c-park');
+  assert.equal(await starts.count(),0);
+  // Start the full-tour scenario with a clean cursor.
+  await page.goto('about:blank');
+  delete tour.progress;
+  await page.goto('http://127.0.0.1:'+app.address().port);
+  await page.evaluate(()=>localStorage.removeItem('waystory-tour-cursor'));
+  await page.locator('#search-input').fill('Kuskovo');
+  await page.locator('#search-form').evaluate(el=>el.requestSubmit());
+  await page.locator('.card-listen').first().click();
+  await panel.locator('[data-tour-start="park"]').waitFor();
   await page.locator('[data-tour-primary]').focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('#player-state').textContent.includes('Verified')||document.body.classList.contains('playing'));assert.equal(await page.locator('[data-tour-primary]').evaluate(el=>el===document.activeElement),true);assert.equal(await page.locator('.tour-reader').evaluate(el=>el.open),false);await page.locator('[data-close="story-dialog"]').click();assert.equal(await page.locator('.player-depth').isVisible(),false);await page.locator('.player-depth [data-depth="0"]').evaluate(el=>el.click());assert.equal(await page.locator('#tour-panel').getAttribute('data-current'),'c-overview');assert.equal(await page.evaluate(()=>document.body.classList.contains('playing')),true);await page.locator('#reopen-story').click();await page.locator('.tour-reader summary').click();await page.evaluate(()=>window.openReader=document.querySelector('.tour-reader'));await end();await page.waitForFunction(()=>document.querySelector('#tour-panel').dataset.current==='c-history');assert.equal(await page.locator('.tour-reader').evaluate(el=>el===window.openReader),true);assert.equal(await page.locator('[data-tour-primary]').isDisabled(),true);releaseHistory();await page.waitForFunction(()=>window.fixtureAudio.some(a=>a.onended));assert.equal(await page.locator('.tour-reader').evaluate(el=>el.open),true);assert.match(await page.locator('.tour-reader summary').textContent(),language==='ru'?/Обзор/:/Overview/);await page.locator('.tour-reader summary').click();assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('waystory-history')||'[]').some(p=>p.placeId==='wiki:ru:173387')),true);assert.equal(await page.locator('#story-text .heard').count(),0);
   await page.waitForFunction(()=>document.querySelector('#tour-panel').dataset.current==='c-history');await end();await page.waitForFunction(()=>document.querySelector('#tour-panel').dataset.current==='c-park');
   const feedback=panel.locator('[data-tour-feedback="c-history"]');
@@ -84,6 +130,7 @@ const {chromium}=require('playwright');
   tour.progress={...tour.progress,offsetSeconds:0};
   // Searching also leaves the saved tour closed; explicit selection restores it without autoplay.
   await page.locator('#search-input').fill('Kuskovo');await page.locator('#search-form').evaluate(el=>el.requestSubmit());await page.waitForFunction(()=>document.querySelector('.card-title')?.textContent==='Кусково'||document.querySelector('.card-title')?.textContent==='Kuskovo');assert.equal(await page.locator('#story-dialog').evaluate(el=>el.open),false);assert.deepEqual(startupRequests,[]);await page.locator('.card-listen').first().click();await page.locator('[data-tour-primary]').waitFor();assert.equal(await page.locator('#tour-panel').getAttribute('data-current'),'c-park');assert.equal(await page.evaluate(()=>window.fixtureAudio.some(a=>a.onended)),false);await page.locator('[data-tour-primary]').click();await page.waitForFunction(()=>window.fixtureAudio.some(a=>a.onended));assert.equal(await page.evaluate(()=>{const a=window.fixtureAudio.find(a=>a.onended);a.onloadedmetadata();return a.currentTime}),12);
+  assert.equal(await starts.count(),0);
   // Question audio owns the dock; returning to the tour restores its cursor.
   await page.locator('#question-input').fill('Why?');await page.locator('#question-form').evaluate(el=>el.requestSubmit());await page.locator('#answer button').last().click();await page.waitForFunction(()=>window.fixtureAudio.some(a=>a.onended));await page.locator('[data-close="story-dialog"]').click();await page.locator('#player-pause').click();assert.equal(await page.evaluate(()=>document.body.classList.contains('playing')),false);await page.locator('#player-pause').click();await page.waitForFunction(()=>document.body.classList.contains('playing'));await page.locator('#reopen-story').click();await page.locator('#continue-story').click();await page.waitForFunction(()=>window.fixtureAudio.some(a=>a.onended));assert.equal(await page.locator('#tour-panel').getAttribute('data-current'),'c-park');assert.equal(await page.evaluate(()=>{const a=window.fixtureAudio.find(a=>a.onended);a.onloadedmetadata();return a.currentTime}),12);assert.ok(posts.includes('question'));assert.equal(posts.includes('legacy-guide'),false);
   // Finished answer audio releases the dock back to the saved tour.
